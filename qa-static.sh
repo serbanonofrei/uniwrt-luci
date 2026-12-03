@@ -185,7 +185,7 @@ then ok "POC files, menu, backend methods and ACL coverage"; else bad "POC packa
 
 echo "== UniWRT OS compiler tests (ucode) =="
 if command -v ucode >/dev/null 2>&1; then
-  if ucode -L "$OS_PKG_DIR/root/usr/share/ucode/*" tests/test-uniwrt-os-compiler.uc; then
+  if ucode -L "$OS_PKG_DIR/root/usr/share/ucode" tests/test-uniwrt-os-compiler.uc; then
     ok "swconfig and network-plan compiler fixtures"
   else
     bad "UniWRT OS compiler tests"

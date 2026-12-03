@@ -83,6 +83,22 @@ export function build_switch_ports_str(port_modes, cpu_port) {
 	return join(' ', tokens);
 }
 
+export function wifi_config_options(plan) {
+	let w = plan.wifi;
+	let options = {
+		device: w.device,
+		network: plan.id,
+		mode: 'ap',
+		ssid: w.ssid,
+		encryption: w.encryption,
+		isolate: w.isolate,
+		disabled: '0'
+	};
+	if (!w.preserve_key)
+		options.key = length(w.key) ? w.key : null;
+	return options;
+}
+
 export function compile_plan(params, state) {
 	let errors = [];
 	let warnings = [];
@@ -222,19 +238,30 @@ export function compile_plan(params, state) {
 	if (params.wifi && params.wifi.enabled) {
 		let ssid_name = trim('' + (params.wifi.ssid ?? ''));
 		let psk = '' + (params.wifi.key ?? '');
+		let existing_wifi = null;
+		let requested_section = '' + (params.wifi.section ?? '');
+		if (length(requested_section)) {
+			for (let s in state.ssids ?? [])
+				if (s.section == requested_section)
+					existing_wifi = s;
+			if (!existing_wifi || existing_wifi.network != net_id || existing_wifi.mode != 'ap')
+				push(errors, 'Selected Wi-Fi interface is not an access point attached to this network.');
+		}
+		let preserve_key = !length(psk) && existing_wifi != null;
 		if (!length(ssid_name) || length(ssid_name) > 32)
 			push(errors, 'Wi-Fi SSID must be 1–32 characters.');
 		if (length(psk) > 0 && (length(psk) < 8 || length(psk) > 63))
 			push(errors, 'Wi-Fi passphrase must be 8–63 characters (or empty for open network).');
-		if (length(psk) == 0)
+		if (length(psk) == 0 && (!preserve_key || existing_wifi.encryption == 'none'))
 			push(warnings, 'Wi-Fi SSID "' + ssid_name + '" has no passphrase (open network).');
 		let radio = params.wifi.device ?? (length(state.radios) ? state.radios[0].name : 'radio0');
 		wifi_cfg = {
-			section: params.wifi.section ?? ('wifinet_' + net_id),
+			section: existing_wifi ? existing_wifi.section : ('wifinet_' + net_id),
 			device: radio,
 			ssid: ssid_name,
-			encryption: length(psk) > 0 ? 'psk2' : 'none',
+			encryption: preserve_key ? (existing_wifi.encryption ?? 'none') : (length(psk) > 0 ? 'psk2' : 'none'),
 			key: psk,
+			preserve_key: preserve_key,
 			isolate: (params.wifi.isolate == true || preset == 'guest') ? '1' : '0'
 		};
 	}
@@ -275,8 +302,11 @@ export function compile_plan(params, state) {
 	}
 	if (policy.router_access in ['management', 'dhcp_dns'])
 		push(cmds, sprintf("uci add firewall router rules: DHCP%sDNS%s", dhcp_enabled ? '+' : '', policy.router_access == 'management' ? '+LuCI+SSH' : ''));
-	if (wifi_cfg)
+	if (wifi_cfg) {
 		push(cmds, sprintf("uci set wireless.%s=wifi-iface && device='%s' network='%s' mode='ap' ssid='%s' encryption='%s'", wifi_cfg.section, wifi_cfg.device, net_id, wifi_cfg.ssid, wifi_cfg.encryption));
+		if (wifi_cfg.preserve_key)
+			push(cmds, 'uci keep wireless.' + wifi_cfg.section + '.key (existing passphrase unchanged)');
+	}
 
 	return {
 		valid: (length(errors) == 0),

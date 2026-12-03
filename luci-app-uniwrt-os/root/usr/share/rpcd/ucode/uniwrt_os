@@ -607,17 +607,12 @@ function apply_plan(plan, state) {
 	if (plan.wifi) {
 		let w = plan.wifi;
 		ctx.set('wireless', w.section, 'wifi-iface');
-		ctx.set('wireless', w.section, 'device', w.device);
-		ctx.set('wireless', w.section, 'network', plan.id);
-		ctx.set('wireless', w.section, 'mode', 'ap');
-		ctx.set('wireless', w.section, 'ssid', w.ssid);
-		ctx.set('wireless', w.section, 'encryption', w.encryption);
-		if (length(w.key) > 0)
-			ctx.set('wireless', w.section, 'key', w.key);
-		else
-			ctx.delete('wireless', w.section, 'key');
-		ctx.set('wireless', w.section, 'isolate', w.isolate);
-		ctx.set('wireless', w.section, 'disabled', '0');
+		for (let option, value in compiler.wifi_config_options(plan)) {
+			if (value == null)
+				ctx.delete('wireless', w.section, option);
+			else
+				ctx.set('wireless', w.section, option, value);
+		}
 		ctx.commit('wireless');
 		reload_wifi = true;
 	}

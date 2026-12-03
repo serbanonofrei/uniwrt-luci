@@ -39,6 +39,24 @@ const state = {
 			subnet: '',
 			zone: 'wan'
 		}
+	],
+	ssids: [
+		{
+			section: 'default_radio0',
+			network: 'lan',
+			mode: 'ap',
+			ssid: 'OpenWrt',
+			encryption: 'none',
+			isolate: false
+		},
+		{
+			section: 'wifinet_iot',
+			network: 'iot',
+			mode: 'ap',
+			ssid: 'IoT',
+			encryption: 'psk2',
+			isolate: true
+		}
 	]
 };
 
@@ -86,6 +104,33 @@ function guest_params() {
 	};
 }
 
+function iot_edit_params() {
+	return {
+		mode: 'edit',
+		id: 'iot',
+		name: 'IoT',
+		vlan_id: 20,
+		subnet: '192.168.20.1/24',
+		preset: 'iot',
+		dhcp_enabled: true,
+		port_modes: {},
+		wifi: {
+			enabled: true,
+			section: 'wifinet_iot',
+			device: 'radio0',
+			ssid: 'IoT',
+			key: '',
+			isolate: true
+		},
+		policy: {
+			internet: true,
+			router_access: 'dhcp_dns',
+			allow_to: [],
+			allow_from: ['lan']
+		}
+	};
+}
+
 let switch_ports = compiler.parse_switch_ports_str('1t 0 6t', 6);
 expect('swconfig ports exclude CPU and retain tag mode',
 	switch_ports['1'] == 'tagged' && switch_ports['0'] == 'untagged');
@@ -103,6 +148,46 @@ expect('Guest plan carries tagged port and DHCP/DNS-only policy',
 	has_value(guest.uci_commands, 'uci add firewall router rules: DHCP+DNS'));
 expect('Guest plan keeps Wi-Fi isolation and WPA2',
 	guest.wifi.isolate == '1' && guest.wifi.encryption == 'psk2');
+let guest_wifi_updates = compiler.wifi_config_options(guest);
+expect('new Wi-Fi passphrase is included in UCI updates',
+	guest_wifi_updates.encryption == 'psk2' && guest_wifi_updates.key == 'testpass123');
+
+let open_wifi_params = guest_params();
+open_wifi_params.wifi.key = '';
+let open_wifi = compiler.compile_plan(open_wifi_params, state);
+let open_wifi_updates = compiler.wifi_config_options(open_wifi);
+expect('blank passphrase on create remains explicitly open',
+	open_wifi.valid && open_wifi.wifi.encryption == 'none' && open_wifi_updates.key == null);
+
+let edit_wifi = compiler.compile_plan(iot_edit_params(), state);
+let edit_wifi_updates = compiler.wifi_config_options(edit_wifi);
+expect('blank passphrase on edit preserves existing WPA2 security and key',
+	edit_wifi.valid && edit_wifi.wifi.encryption == 'psk2' &&
+	edit_wifi.wifi.preserve_key && !('key' in edit_wifi_updates) &&
+	has_value(edit_wifi.uci_commands, 'uci keep wireless.wifinet_iot.key (existing passphrase unchanged)'));
+
+state.ssids[1].encryption = 'none';
+let open_edit = compiler.compile_plan(iot_edit_params(), state);
+let open_edit_updates = compiler.wifi_config_options(open_edit);
+expect('blank passphrase preserves an existing open SSID',
+	open_edit.valid && open_edit.wifi.preserve_key && open_edit.wifi.encryption == 'none' &&
+	!('key' in open_edit_updates));
+state.ssids[1].encryption = 'psk2';
+
+let changed_wifi_params = iot_edit_params();
+changed_wifi_params.wifi.key = 'newpass123';
+let changed_wifi = compiler.compile_plan(changed_wifi_params, state);
+let changed_wifi_updates = compiler.wifi_config_options(changed_wifi);
+expect('new passphrase on edit replaces the existing key',
+	changed_wifi.valid && changed_wifi.wifi.encryption == 'psk2' &&
+	!changed_wifi.wifi.preserve_key && changed_wifi_updates.key == 'newpass123');
+
+let invalid_wifi_params = iot_edit_params();
+invalid_wifi_params.wifi.section = 'default_radio0';
+let invalid_wifi = compiler.compile_plan(invalid_wifi_params, state);
+expect('editing cannot target another network Wi-Fi section',
+	!invalid_wifi.valid && has_value(invalid_wifi.errors,
+		'Selected Wi-Fi interface is not an access point attached to this network.'));
 
 let overlap_params = guest_params();
 overlap_params.subnet = '192.168.1.30/24';

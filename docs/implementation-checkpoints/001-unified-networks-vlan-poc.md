@@ -3,10 +3,10 @@
 **Status:** Initial implementation, editable inter-network policy controls, and
 a fixture-driven compiler test harness are present. Core `swconfig` preview,
 apply, confirmation, manual rollback, and timed rollback are verified on hardware.
-A Wi-Fi-attached live test was attempted and cleaned up; WPA2 persistence during
-apply remains unresolved.
+A Wi-Fi-attached live test was attempted and cleaned up. Source review found and
+fixed a blank-passphrase-on-edit security bug; live apply verification remains.
 
-**Date:** 2026-12-02
+**Date:** 2026-12-03
 
 **Branch:** `feat/uniwrt-os-networks`
 
@@ -71,6 +71,12 @@ without requiring users to edit raw UCI directly.
   from UCI/ubus access. Its fixture-driven test script covers the `swconfig`
   port map, generated Guest/custom policy plans, subnet/VLAN conflicts,
   unavailable policy peers, and WAN edit protection without committing UCI.
+- The static QA runner loads `uniwrt_os.compiler` from the package source root so
+  fixtures exercise the checked-out module rather than an installed copy.
+- Editing an existing AP with a blank passphrase now retains its configured
+  encryption and key; entering a new passphrase replaces the key. The shared
+  Wi-Fi UCI-option builder is tested for preserve, replace, and open-network
+  behavior. An edit cannot target a Wi-Fi section attached to another network.
 - The policy editor was visually checked on the existing IoT network. Its live
   state correctly showed Internet access, DHCP/DNS-only router access, and
   LAN-to-IoT access without saving changes.
@@ -89,7 +95,8 @@ without requiring users to edit raw UCI directly.
 - DSA/bridge-vlan compiler support.
 - Automated router deployment from this workspace.
 - Package build/release integration for `luci-app-uniwrt-os`.
-- A regression test covering applied Wi-Fi encryption and passphrase persistence.
+- On-router verification that Wi-Fi encryption and passphrase changes persist
+  through UCI commit and wireless reload.
 - Future phases: traffic rules, client management, VPN panel, DPI, and controller mode.
 
 ## Safety model
@@ -108,7 +115,8 @@ The UI shows management-impact warnings and a pending confirmation state.
 
 ## Known risks / open validation
 
-- Initial POC code is untracked and has not been committed.
+- Initial POC implementation and compiler fixtures are committed in
+  `28fdbe5`.
 - `confirm_apply` requires a non-empty matching token.
 - Token persistence uses a shell fallback and apply reverts if rollback protection
   cannot be scheduled.
@@ -116,11 +124,18 @@ The UI shows management-impact warnings and a pending confirmation state.
 - Editing or moving the management LAN can disrupt SSH/LuCI access.
 - A temporary WPA2 SSID was visible during live testing, but the workstation
   could not associate and hostapd logged `AP-STA-POSSIBLE-PSK-MISMATCH`.
-- The app preview reported WPA2 (`psk2`), while a read-only UCI snapshot reported
-  `encryption=none` with no key. After restoring the saved backup, runtime state
-  reported `psk2`; the cause of this discrepancy is unknown.
-- The compiler fixture suite checks generated Wi-Fi encryption mode but does
-  not exercise `apply_plan()` or verify that the key persists to UCI.
+- Source review found that editing an existing SSID with an empty password
+  compiled to `encryption=none` and deleted the stored key, despite the UI
+  implying the existing security would be kept. The edit path now preserves
+  the current encryption and omits the key update. The historical test was
+  recorded as a create flow, so this bug alone does not conclusively explain
+  that live discrepancy.
+- Fixtures now test the UCI option builder used by `apply_plan()`, including
+  key preservation and replacement. They still do not commit UCI or verify
+  persistence across a real wireless reload.
+- Creating a temporary WPA2 SSID for live persistence testing was blocked by
+  the environment because it would create a reusable Wi-Fi credential. Do not
+  retry that hardware write through another route without authorization.
 - Firewall rules and preset semantics need positive/negative isolation testing.
 - Port behavior needs testing on the `switch0` target before broad hardware use.
 - Runtime `ucode` and real-router behavior remain separate from the new static QA
@@ -140,9 +155,18 @@ The UI shows management-impact warnings and a pending confirmation state.
   calls are ACL-granted, all six backend methods exist, and the menu view exists.
 - The repository's `qa-static.sh` and JavaScript syntax checks were not run because
   Bash and Node.js are unavailable in this workspace.
-- Eleven compiler fixture checks passed using the router's `ucode` runtime.
-  The compiler module and test script were staged under `/tmp` only; no UCI
-  changes were made by the tests.
+- Seventeen compiler fixture checks passed using the router's `ucode` runtime.
+  The current compiler module and test script were staged under a temporary
+  module path only; the tests did not modify UCI.
+- The updated rpcd backend passed `ucode -c`; local JSON, RPC ACL/backend
+  coverage, and `git diff --check` passed.
+- After deployment and `/etc/init.d/rpcd reload`, read-only preview of an IoT
+  edit with a blank passphrase returned a valid `psk2` plan, marked the key for
+  preservation, and displayed the keep-key action. No UCI change was made.
+- A new temporary SSID apply was blocked before execution by the environment's
+  permission gate. Read-only verification afterward found no pending rollback
+  or temporary network/SSID; the existing IoT VLAN 20 remained `psk2` with its
+  key present.
 - After installing the extracted compiler module and rpcd backend, `ucode -c`,
   `rpcd reload`, `ubus call uniwrt_os get_state`, and an empty
   `preview_network` validation request succeeded. The existing IoT VLAN 20
@@ -160,9 +184,10 @@ The UI shows management-impact warnings and a pending confirmation state.
   Existing IoT VLAN 20 remains at `192.168.20.1/24`, with LAN-to-IoT allowed
   and IoT-to-LAN blocked. The temporary Windows WLAN profile and XML file were
   also removed.
-- Do not treat the WPA2/UCI discrepancy as a confirmed root cause; inspect the
-  save RPC payload, compiler output, UCI commits, and wireless reload before
-  repeating a client test. Do not expose or log the passphrase during diagnosis.
+- The blank-passphrase edit defect is fixed, but the historical test was
+  recorded as a create flow and may have had a different cause. UI create/edit
+  save verification and UCI persistence across reload remain pending. Do not
+  expose or log the passphrase during diagnosis.
 - Live custom-policy preview and reversible apply/rollback passed on a temporary
   VLAN without assigning a physical port or SSID. The generated plan included
   WAN and inter-network forwardings plus the requested router-service rules;
@@ -198,31 +223,33 @@ The UI shows management-impact warnings and a pending confirmation state.
 
 Before changing implementation:
 
-1. Trace the save request from `networks.js` through `save_network`,
-   `compile_plan()`, `apply_plan()`, and the wireless reload to explain why
-   previewed WPA2 differed from the observed UCI snapshot.
-2. Add a focused regression test for applied Wi-Fi encryption/key persistence,
-   extracting a testable helper if needed without exposing secrets.
-3. After the fix, repeat a temporary WPA2 SSID test with wired management
-   available and a timed rollback. Verify the saved encryption mode without
-   printing the passphrase before attempting client association.
-4. With a client attached, test DHCP/DNS, WAN, router-management restrictions,
+1. Reproduce both create and edit save flows in the UI. For edit, verify blank
+   passphrase retains the existing security; for create, verify a supplied
+   passphrase reaches UCI. Inspect encryption and key presence only, never the
+   key value. The current environment blocked creation of a temporary reusable
+   Wi-Fi credential; obtain authorization before attempting that hardware
+   write again.
+2. Repeat a temporary WPA2 SSID test with wired management available and a
+   timed rollback. Verify the saved encryption mode and key presence before
+   attempting client association.
+3. With a client attached, test DHCP/DNS, WAN, router-management restrictions,
    and directional isolation. A second client is needed to test both LAN↔Guest
    traffic directions.
-5. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
+4. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
    available; the POC package/ACL/menu Python checks already pass.
-6. Update this checkpoint after each implementation change.
+5. Update this checkpoint after each implementation change.
 
 ## Next intended milestone
 
-Resolve and regression-test Wi-Fi encryption/key persistence first, then repeat
-the reversible SSID test and continue with DHCP client connectivity and firewall
-behavior on hardware. Do not begin DSA support or off-router control until those
-`swconfig` cases pass.
+The blank-passphrase edit path is fixed and covered by fixtures. Verify the
+create/edit save flows on the router, then repeat the reversible SSID test and
+continue with DHCP client connectivity and firewall behavior. Do not begin DSA
+support or off-router control until those `swconfig` cases pass.
 
 ## Documentation updates
 
 - [unifi_openwrt_plan.md](../../unifi_openwrt_plan.md) now records the compiler
   regression suite as part of Phase 2.
 - This checkpoint records the compiler module, fixture coverage, router runtime
-  validation, and the next hardware-test constraints.
+  validation, the Wi-Fi passphrase edit fix, and the next hardware-test
+  constraints.
