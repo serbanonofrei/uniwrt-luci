@@ -4,9 +4,11 @@
 a fixture-driven compiler test harness are present. Core `swconfig` preview,
 apply, confirmation, manual rollback, and timed rollback are verified on hardware.
 A Wi-Fi-attached live test was attempted and cleaned up. Source review found and
-fixed a blank-passphrase-on-edit security bug; live apply verification remains.
+fixed a blank-passphrase-on-edit security bug. The IoT DHCP omission is fixed in
+the POC compiler and fixtures; an authorized live DHCP fix was verified with an
+Android client. Directional LAN/IoT traffic testing remains pending.
 
-**Date:** 2026-12-03
+**Date:** 2026-12-14
 
 **Branch:** `feat/uniwrt-os-networks`
 
@@ -71,6 +73,8 @@ without requiring users to edit raw UCI directly.
   from UCI/ubus access. Its fixture-driven test script covers the `swconfig`
   port map, generated Guest/custom policy plans, subnet/VLAN conflicts,
   unavailable policy peers, and WAN edit protection without committing UCI.
+- DHCP plan options explicitly enable `dhcpv4='server'` when DHCP is enabled,
+  matching OpenWrt's current UCI format; disabled plans set DHCPv4 disabled.
 - The static QA runner loads `uniwrt_os.compiler` from the package source root so
   fixtures exercise the checked-out module rather than an installed copy.
 - Editing an existing AP with a blank passphrase now retains its configured
@@ -140,6 +144,12 @@ The UI shows management-impact warnings and a pending confirmation state.
 - Port behavior needs testing on the `switch0` target before broad hardware use.
 - Runtime `ucode` and real-router behavior remain separate from the new static QA
   coverage.
+- The live IoT DHCP failure was traced to the POC-created `dhcp.iot` section
+  lacking `dhcpv4='server'`. OpenWrt's dnsmasq generator therefore emitted only
+  the LAN range. The source fix is not yet deployed. With explicit
+  authorization, the live router's `dhcp.iot.dhcpv4` was set to `server`, DHCP
+  was committed, and dnsmasq restarted; request further router changes only
+  with explicit authorization.
 - Actual traffic isolation still needs positive and negative client traffic
   tests; the policy compiler has only had preview and reversible apply checks.
 
@@ -188,6 +198,23 @@ The UI shows management-impact warnings and a pending confirmation state.
   recorded as a create flow and may have had a different cause. UI create/edit
   save verification and UCI persistence across reload remain pending. Do not
   expose or log the passphrase during diagnosis.
+- Read-only SSH checks confirmed `network.interface.iot` is up on `br-iot`
+  (`192.168.20.1/24`), the AP is a bridge member, and DHCP/firewall UCI sections
+  exist. `dhcp.lan` has `dhcpv4='server'`, while `dhcp.iot` did not; the active
+  dnsmasq configuration consequently had only the LAN range, and logs reported
+  no range for `br-iot`. No router UCI changes were made during this diagnosis.
+- After adding explicit DHCPv4 mode to the POC plan, all 19 compiler fixtures
+  passed on the router's `ucode` runtime and the updated rpcd backend passed
+  `ucode -c`. Validation sources were staged in a unique `/tmp` directory and
+  removed afterward; no UCI or service changes were made during fixture
+  validation.
+- After separate explicit authorization, SSH set and committed only
+  `dhcp.iot.dhcpv4='server'` and restarted dnsmasq. The active config now has
+  `192.168.20.100–192.168.20.249`; dnsmasq is running. Android connected to the
+  existing IoT SSID and received `192.168.20.216`; DHCPDISCOVER/OFFER/REQUEST/ACK
+  were confirmed in logs with MAC addresses redacted. While staying on IoT, the
+  Android client opened a website and could not reach LuCI at `192.168.20.1`,
+  matching the DHCP/DNS-only router-service policy.
 - Live custom-policy preview and reversible apply/rollback passed on a temporary
   VLAN without assigning a physical port or SSID. The generated plan included
   WAN and inter-network forwardings plus the requested router-service rules;
@@ -214,37 +241,35 @@ The UI shows management-impact warnings and a pending confirmation state.
 - A second isolated VLAN test was intentionally left unconfirmed; automatic
   rollback cleared its token and removed the interface and switch VLAN after
   the 60-second timeout. LAN remained `192.168.1.1/24`.
-- Live testing remains incomplete for Wi-Fi attachment, physical port assignment,
-  DHCP client reachability, and cross-zone firewall behavior.
+- Live testing remains incomplete for physical port assignment and positive /
+  negative cross-zone firewall behavior.
 - The POC files remain installed on the router for continued UI testing; no test
   VLAN/config sections remain, and the normal LAN address is intact.
 
 ## Exact resume point
 
-Before changing implementation:
+Next validation steps:
 
-1. Reproduce both create and edit save flows in the UI. For edit, verify blank
-   passphrase retains the existing security; for create, verify a supplied
-   passphrase reaches UCI. Inspect encryption and key presence only, never the
-   key value. The current environment blocked creation of a temporary reusable
-   Wi-Fi credential; obtain authorization before attempting that hardware
-   write again.
-2. Repeat a temporary WPA2 SSID test with wired management available and a
-   timed rollback. Verify the saved encryption mode and key presence before
-   attempting client association.
-3. With a client attached, test DHCP/DNS, WAN, router-management restrictions,
-   and directional isolation. A second client is needed to test both LAN↔Guest
-   traffic directions.
+1. Ensure future POC package deployments include the tested DHCPv4 option
+   helper, so later network edits do not omit `dhcpv4='server'`.
+2. With a second client on LAN, test LAN-to-IoT and IoT-to-LAN traffic
+   separately; the Android IoT client currently has Internet access and
+   router-management access is blocked.
+3. Reproduce both create and edit Wi-Fi save flows. For edit, verify blank
+   passphrase retains existing security; for create, verify a supplied key
+   reaches UCI. Inspect encryption and key presence only, never key value.
+   Obtain authorization before any secured SSID hardware write.
 4. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
    available; the POC package/ACL/menu Python checks already pass.
 5. Update this checkpoint after each implementation change.
 
 ## Next intended milestone
 
-The blank-passphrase edit path is fixed and covered by fixtures. Verify the
-create/edit save flows on the router, then repeat the reversible SSID test and
-continue with DHCP client connectivity and firewall behavior. Do not begin DSA
-support or off-router control until those `swconfig` cases pass.
+The live IoT DHCP pool is fixed; Android DHCP, Internet access, and router
+management blocking passed. Ensure the updated helper is included in future
+POC deployments, then test both directions of LAN/IoT reachability with a
+second client. Do not begin DSA support or off-router control until those
+`swconfig` cases pass.
 
 ## Documentation updates
 

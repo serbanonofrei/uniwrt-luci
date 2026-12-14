@@ -494,14 +494,11 @@ function apply_plan(plan, state) {
 
 	// 3. DHCP
 	ctx.set('dhcp', plan.id, 'dhcp');
-	ctx.set('dhcp', plan.id, 'interface', plan.id);
-	if (plan.dhcp_enabled) {
-		ctx.delete('dhcp', plan.id, 'ignore');
-		ctx.set('dhcp', plan.id, 'start', plan.dhcp_range.start);
-		ctx.set('dhcp', plan.id, 'limit', plan.dhcp_range.limit);
-		ctx.set('dhcp', plan.id, 'leasetime', plan.dhcp_range.leasetime);
-	} else {
-		ctx.set('dhcp', plan.id, 'ignore', '1');
+	for (let option, value in compiler.dhcp_config_options(plan)) {
+		if (value == null)
+			ctx.delete('dhcp', plan.id, option);
+		else
+			ctx.set('dhcp', plan.id, option, value);
 	}
 	ctx.commit('dhcp');
 

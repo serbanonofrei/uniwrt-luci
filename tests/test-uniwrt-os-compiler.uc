@@ -148,6 +148,20 @@ expect('Guest plan carries tagged port and DHCP/DNS-only policy',
 	has_value(guest.uci_commands, 'uci add firewall router rules: DHCP+DNS'));
 expect('Guest plan keeps Wi-Fi isolation and WPA2',
 	guest.wifi.isolate == '1' && guest.wifi.encryption == 'psk2');
+let guest_dhcp_updates = compiler.dhcp_config_options(guest);
+expect('enabled DHCP explicitly enables the IPv4 DHCP server',
+	guest_dhcp_updates.interface == guest.id && guest_dhcp_updates.dhcpv4 == 'server' &&
+	guest_dhcp_updates.start == guest.dhcp_range.start &&
+	guest_dhcp_updates.limit == guest.dhcp_range.limit);
+
+let no_dhcp_params = guest_params();
+no_dhcp_params.dhcp_enabled = false;
+let no_dhcp = compiler.compile_plan(no_dhcp_params, state);
+let no_dhcp_updates = compiler.dhcp_config_options(no_dhcp);
+expect('disabled DHCP disables IPv4 serving and ignores the interface',
+	no_dhcp.valid && no_dhcp_updates.dhcpv4 == 'disabled' &&
+	no_dhcp_updates.ignore == '1' && !('start' in no_dhcp_updates));
+
 let guest_wifi_updates = compiler.wifi_config_options(guest);
 expect('new Wi-Fi passphrase is included in UCI updates',
 	guest_wifi_updates.encryption == 'psk2' && guest_wifi_updates.key == 'testpass123');

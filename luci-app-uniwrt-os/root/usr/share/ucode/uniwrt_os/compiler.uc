@@ -99,6 +99,20 @@ export function wifi_config_options(plan) {
 	return options;
 }
 
+export function dhcp_config_options(plan) {
+	let options = {
+		interface: plan.id,
+		dhcpv4: plan.dhcp_enabled ? 'server' : 'disabled',
+		ignore: plan.dhcp_enabled ? null : '1'
+	};
+	if (plan.dhcp_enabled) {
+		options.start = plan.dhcp_range.start;
+		options.limit = plan.dhcp_range.limit;
+		options.leasetime = plan.dhcp_range.leasetime;
+	}
+	return options;
+}
+
 export function compile_plan(params, state) {
 	let errors = [];
 	let warnings = [];
