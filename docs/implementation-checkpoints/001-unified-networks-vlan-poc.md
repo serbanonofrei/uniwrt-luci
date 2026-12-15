@@ -5,8 +5,9 @@ a fixture-driven compiler test harness are present. Core `swconfig` preview,
 apply, confirmation, manual rollback, and timed rollback are verified on hardware.
 A Wi-Fi-attached live test was attempted and cleaned up. Source review found and
 fixed a blank-passphrase-on-edit security bug. The IoT DHCP omission is fixed in
-the POC compiler and fixtures; an authorized live DHCP fix was verified with an
-Android client. Directional LAN/IoT traffic testing remains pending.
+the POC compiler and fixtures; the authorized source deployment and live DHCP
+fix were verified with an Android client. Directional LAN/IoT traffic testing
+remains pending.
 
 **Date:** 2026-12-14
 
@@ -146,10 +147,11 @@ The UI shows management-impact warnings and a pending confirmation state.
   coverage.
 - The live IoT DHCP failure was traced to the POC-created `dhcp.iot` section
   lacking `dhcpv4='server'`. OpenWrt's dnsmasq generator therefore emitted only
-  the LAN range. The source fix is not yet deployed. With explicit
-  authorization, the live router's `dhcp.iot.dhcpv4` was set to `server`, DHCP
-  was committed, and dnsmasq restarted; request further router changes only
-  with explicit authorization.
+  the LAN range. With explicit authorization, the live router's
+  `dhcp.iot.dhcpv4` was set to `server`, DHCP was committed, and dnsmasq
+  restarted. The compiler and rpcd backend from `caa5a2a` have since been
+  deployed and verified; request further router changes only with explicit
+  authorization.
 - Actual traffic isolation still needs positive and negative client traffic
   tests; the policy compiler has only had preview and reversible apply checks.
 
@@ -215,6 +217,12 @@ The UI shows management-impact warnings and a pending confirmation state.
   were confirmed in logs with MAC addresses redacted. While staying on IoT, the
   Android client opened a website and could not reach LuCI at `192.168.20.1`,
   matching the DHCP/DNS-only router-service policy.
+- After separate authorization, deployed the compiler module and rpcd backend
+  from `caa5a2a`; staged ucode fixtures and backend compilation passed before
+  replacement. `rpcd` reload, backend `ucode -c`, and `ubus call uniwrt_os
+  get_state` passed afterward, and installed hashes matched the commit. The
+  DHCP config remained unchanged. Backups of the replaced files remain at
+  `/tmp/uniwrt_os_deploy_caa5a2a_c85abbd8cf7e4552b191b1af90003b7d/backup/`.
 - Live custom-policy preview and reversible apply/rollback passed on a temporary
   VLAN without assigning a physical port or SSID. The generated plan included
   WAN and inter-network forwardings plus the requested router-service rules;
@@ -250,8 +258,8 @@ The UI shows management-impact warnings and a pending confirmation state.
 
 Next validation steps:
 
-1. Ensure future POC package deployments include the tested DHCPv4 option
-   helper, so later network edits do not omit `dhcpv4='server'`.
+1. Ensure future package builds/deployments include the tested DHCPv4 option
+   helper; package/release integration is not yet implemented.
 2. With a second client on LAN, test LAN-to-IoT and IoT-to-LAN traffic
    separately; the Android IoT client currently has Internet access and
    router-management access is blocked.
@@ -265,11 +273,11 @@ Next validation steps:
 
 ## Next intended milestone
 
-The live IoT DHCP pool is fixed; Android DHCP, Internet access, and router
-management blocking passed. Ensure the updated helper is included in future
-POC deployments, then test both directions of LAN/IoT reachability with a
-second client. Do not begin DSA support or off-router control until those
-`swconfig` cases pass.
+The live IoT DHCP pool is fixed; the updated helper is installed, and Android
+DHCP, Internet access, and router-management blocking passed. Ensure future POC
+package builds include the helper, then test both directions of LAN/IoT
+reachability with a second client. Do not begin DSA support or off-router
+control until those `swconfig` cases pass.
 
 ## Documentation updates
 
