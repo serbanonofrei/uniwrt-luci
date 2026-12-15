@@ -273,8 +273,9 @@ The UI shows management-impact warnings and a pending confirmation state.
   found no pending confirmation or UCI changes, the wireless config byte-for-
   byte matched the immediate pre-test backup, the key remained present, and
   the AP was active as `IoT` with WPA-PSK/CCMP while the IoT interface remained
-  up at `192.168.20.1/24`. The key value was never displayed. No client was
-  associated after the reload, so client reconnection was not verified.
+  up at `192.168.20.1/24`. The key value was never displayed. The immediate
+  post-reload check found no associated client; the S23 later reconnected at
+  `192.168.20.216` with a strong AP signal.
 
 ## Exact resume point
 
