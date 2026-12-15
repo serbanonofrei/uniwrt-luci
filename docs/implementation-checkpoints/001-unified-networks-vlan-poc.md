@@ -137,17 +137,9 @@ The UI shows management-impact warnings and a pending confirmation state.
   that live discrepancy.
 - Fixtures now test the UCI option builder used by `apply_plan()`, including
   key preservation and replacement. The blank-passphrase edit path has since
-  been verified through an on-router save/reload; create and supplied-key
-  replacement persistence remain unverified.
-- The authorized secured-SSID create test remains unverified. Three previews
-  for a temporary Guest network (VLAN 30, `192.168.30.1/24`, CPU-only `6t`)
-  were valid and `save_network` was invoked, but none was confirmed because
-  post-reload verification did not complete. The unconfirmed changes rolled
-  back. Final direct SSH checks found no `verifywifi` interface, test SSID, or
-  VLAN 30, no pending confirmation or UCI changes, and IoT VLAN 20 remained up
-  at `192.168.20.1/24` with its WPA-PSK/CCMP AP active and one client. The
-  generated test key was never displayed. Do not treat this as create/key
-  persistence validation.
+  been verified through an on-router save/reload. The create path with a
+  supplied key has also been verified through save/reload; replacing the key
+  on an existing secured SSID has not been hardware-tested.
 - The LAN-to-IoT forwarding rule and IoT-to-LAN rejection have been exercised
   with live clients. Other preset semantics and cross-zone combinations still
   need broader testing.
@@ -284,12 +276,17 @@ The UI shows management-impact warnings and a pending confirmation state.
   post-reload check found no associated client; the S23 later reconnected at
   `192.168.20.216` with a strong AP signal.
 - After explicit authorization, attempted the temporary secured-SSID
-  create/supplied-key test three times. All previews were valid, but the
-  verification wrappers failed to establish a complete post-reload check, so
-  no apply was confirmed. The backend rollback restored the prior config.
-  Final direct SSH verification found `pending_confirm: false`, no UCI changes,
-  no test network/SSID/VLAN 30, and the original IoT VLAN 20 and AP intact with
-  one client. The create/supplied-key persistence path remains unverified.
+  create/supplied-key test. Three early attempts had incomplete verification
+  and were left unconfirmed; correcting the Windows SSH wrapper to send raw
+  UTF-8/LF input made the read-only post-reload checks reliable. A subsequent
+  valid preview created the temporary Guest network on VLAN 30
+  (`192.168.30.1/24`, CPU-only `6t`). The generated key matched the stored
+  UCI key in memory without being displayed; the AP was active with
+  WPA-PSK/CCMP and the test interface was up. The apply was confirmed only
+  after those checks, then `delete_network` removed the test network. Final
+  checks found no test interface, SSID, or VLAN 30, no pending confirmation or
+  UCI changes, and IoT VLAN 20 remained up with its AP active and one client.
+  No client traffic, DHCP, or Internet test was run on the temporary SSID.
 
 ## Exact resume point
 
@@ -297,27 +294,22 @@ Next validation steps:
 
 1. Ensure future package builds/deployments include the tested DHCPv4 option
    helper; package/release integration is not yet implemented.
-2. Resolve a reliable post-reload SSH verification path, then complete the
-   already-authorized Wi-Fi create/supplied-key test. Inspect encryption and
-   key presence only, never key value; require successful verification before
-   confirming the apply and remove the temporary network afterward.
-3. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
+2. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
    available; the POC package/ACL/menu Python checks already pass.
-4. Validate physical port assignment on the `switch0` target before broader
+3. Validate physical port assignment on the `switch0` target before broader
    hardware support.
+4. Continue remaining WAN and cross-zone/preset traffic tests.
 5. Update this checkpoint after each implementation change.
 
 ## Next intended milestone
 
 The live IoT DHCP pool is fixed; the updated helper is installed, and Android
 DHCP, Internet access, router-management blocking, directional LAN/IoT
-forwarding checks, and blank-passphrase Wi-Fi edit persistence passed. The
-secured-SSID create test is still unverified because post-reload SSH checks did
-not complete; the temporary config was rolled back and IoT remains intact.
-Next, establish a reliable post-reload verification path and complete the
-already-authorized create/supplied-key test, then test physical port assignment
-on `switch0`. Do not begin DSA support or off-router control until those
-`swconfig` cases pass.
+forwarding checks, blank-passphrase Wi-Fi edit persistence, and secured-SSID
+create/supplied-key persistence passed. The temporary SSID/VLAN was removed,
+and IoT remains intact. Next, validate physical port assignment on `switch0`
+and continue the remaining WAN and cross-zone/preset traffic tests. Do not
+begin DSA support or off-router control until those `swconfig` cases pass.
 
 ## Documentation updates
 
