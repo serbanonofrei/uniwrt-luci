@@ -100,8 +100,8 @@ without requiring users to edit raw UCI directly.
 - DSA/bridge-vlan compiler support.
 - Automated router deployment from this workspace.
 - Package build/release integration for `luci-app-uniwrt-os`.
-- On-router verification that Wi-Fi encryption and passphrase changes persist
-  through UCI commit and wireless reload.
+- On-router verification that creating a Wi-Fi SSID or supplying/replacing a
+  passphrase persists through UCI commit and wireless reload.
 - Future phases: traffic rules, client management, VPN panel, DPI, and controller mode.
 
 ## Safety model
@@ -136,11 +136,11 @@ The UI shows management-impact warnings and a pending confirmation state.
   recorded as a create flow, so this bug alone does not conclusively explain
   that live discrepancy.
 - Fixtures now test the UCI option builder used by `apply_plan()`, including
-  key preservation and replacement. They still do not commit UCI or verify
-  persistence across a real wireless reload.
-- Creating a temporary WPA2 SSID for live persistence testing was blocked by
-  the environment because it would create a reusable Wi-Fi credential. Do not
-  retry that hardware write through another route without authorization.
+  key preservation and replacement. The blank-passphrase edit path has since
+  been verified through an on-router save/reload; create and supplied-key
+  replacement persistence remain unverified.
+- A new secured test SSID has not been created. Obtain explicit authorization
+  before any hardware test that creates a secured SSID or changes its key.
 - The LAN-to-IoT forwarding rule and IoT-to-LAN rejection have been exercised
   with live clients. Other preset semantics and cross-zone combinations still
   need broader testing.
@@ -198,10 +198,10 @@ The UI shows management-impact warnings and a pending confirmation state.
   Existing IoT VLAN 20 remains at `192.168.20.1/24`, with LAN-to-IoT allowed
   and IoT-to-LAN blocked. The temporary Windows WLAN profile and XML file were
   also removed.
-- The blank-passphrase edit defect is fixed, but the historical test was
-  recorded as a create flow and may have had a different cause. UI create/edit
-  save verification and UCI persistence across reload remain pending. Do not
-  expose or log the passphrase during diagnosis.
+- The blank-passphrase edit defect is fixed and its backend save/reload path is
+  now verified. The historical mismatch was recorded as a create flow and may
+  have had a different cause; browser-driven UI verification remains pending.
+  Do not expose or log the passphrase during diagnosis.
 - Read-only SSH checks confirmed `network.interface.iot` is up on `br-iot`
   (`192.168.20.1/24`), the AP is a bridge member, and DHCP/firewall UCI sections
   exist. `dhcp.lan` has `dhcpv4='server'`, while `dhcp.iot` did not; the active
@@ -267,6 +267,14 @@ The UI shows management-impact warnings and a pending confirmation state.
   the IoT-to-LAN reject policy. The listener was stopped and its empty
   directory removed. No router configuration or persistent Windows route was
   changed during these checks.
+- With explicit authorization, saved the existing IoT network through
+  `save_network` with its passphrase blank. The preview selected `psk2` and
+  `preserve_key=true`. The SSH session reset during reload; follow-up checks
+  found no pending confirmation or UCI changes, the wireless config byte-for-
+  byte matched the immediate pre-test backup, the key remained present, and
+  the AP was active as `IoT` with WPA-PSK/CCMP while the IoT interface remained
+  up at `192.168.20.1/24`. The key value was never displayed. No client was
+  associated after the reload, so client reconnection was not verified.
 
 ## Exact resume point
 
@@ -274,10 +282,9 @@ Next validation steps:
 
 1. Ensure future package builds/deployments include the tested DHCPv4 option
    helper; package/release integration is not yet implemented.
-2. Reproduce both create and edit Wi-Fi save flows. For edit, verify blank
-   passphrase retains existing security; for create, verify a supplied key
-   reaches UCI. Inspect encryption and key presence only, never key value.
-   Obtain authorization before any secured SSID hardware write.
+2. Verify the Wi-Fi create/supplied-key path persists through save and reload.
+   Inspect encryption and key presence only, never key value. Obtain explicit
+   authorization before creating a secured test SSID or changing a key.
 3. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
    available; the POC package/ACL/menu Python checks already pass.
 4. Validate physical port assignment on the `switch0` target before broader
@@ -287,11 +294,11 @@ Next validation steps:
 ## Next intended milestone
 
 The live IoT DHCP pool is fixed; the updated helper is installed, and Android
-DHCP, Internet access, router-management blocking, and directional LAN/IoT
-forwarding checks passed. The next hardware milestone is Wi-Fi create/edit
-persistence testing after explicit authorization, followed by physical port
-assignment on `switch0`. Do not begin DSA support or off-router control until
-those `swconfig` cases pass.
+DHCP, Internet access, router-management blocking, directional LAN/IoT
+forwarding checks, and blank-passphrase Wi-Fi edit persistence passed. Next,
+verify the Wi-Fi create/supplied-key path after explicit authorization, then
+test physical port assignment on `switch0`. Do not begin DSA support or
+off-router control until those `swconfig` cases pass.
 
 ## Documentation updates
 
