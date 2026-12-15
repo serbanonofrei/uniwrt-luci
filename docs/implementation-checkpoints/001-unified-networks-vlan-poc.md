@@ -143,7 +143,8 @@ The UI shows management-impact warnings and a pending confirmation state.
 - The LAN-to-IoT forwarding rule and IoT-to-LAN rejection have been exercised
   with live clients. Other preset semantics and cross-zone combinations still
   need broader testing.
-- Port behavior needs testing on the `switch0` target before broad hardware use.
+- Untagged access-port assignment has been verified for `switch0` Port 1.
+  Tagged trunking and any other physical-port mappings remain untested.
 - Runtime `ucode` and real-router behavior remain separate from the new static QA
   coverage.
 - The live IoT DHCP failure was traced to the POC-created `dhcp.iot` section
@@ -287,6 +288,14 @@ The UI shows management-impact warnings and a pending confirmation state.
   checks found no test interface, SSID, or VLAN 30, no pending confirmation or
   UCI changes, and IoT VLAN 20 remained up with its AP active and one client.
   No client traffic, DHCP, or Internet test was run on the temporary SSID.
+- With explicit authorization, temporarily assigned the active `switch0`
+  Port 1 untagged to Guest VLAN 30 (`192.168.30.1/24`) while keeping CPU port 6
+  tagged. The wired Windows client obtained a DHCP lease on VLAN 30, confirming
+  access-port membership and DHCP. The apply was deliberately left unconfirmed;
+  the 60-second rollback restored Port 1 to LAN/PVID 1. The Ethernet lease was
+  renewed back on LAN, and final checks found no `porttest` interface, VLAN 30,
+  pending confirmation, or UCI changes; IoT remained up. Internet and
+  cross-zone traffic from the temporary wired Guest client were not tested.
 
 ## Exact resume point
 
@@ -296,8 +305,8 @@ Next validation steps:
    helper; package/release integration is not yet implemented.
 2. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
    available; the POC package/ACL/menu Python checks already pass.
-3. Validate physical port assignment on the `switch0` target before broader
-   hardware support.
+3. Validate tagged trunking or additional `switch0` port mappings only when a
+   VLAN-aware test client/switch is available.
 4. Continue remaining WAN and cross-zone/preset traffic tests.
 5. Update this checkpoint after each implementation change.
 
@@ -307,9 +316,10 @@ The live IoT DHCP pool is fixed; the updated helper is installed, and Android
 DHCP, Internet access, router-management blocking, directional LAN/IoT
 forwarding checks, blank-passphrase Wi-Fi edit persistence, and secured-SSID
 create/supplied-key persistence passed. The temporary SSID/VLAN was removed,
-and IoT remains intact. Next, validate physical port assignment on `switch0`
-and continue the remaining WAN and cross-zone/preset traffic tests. Do not
-begin DSA support or off-router control until those `swconfig` cases pass.
+and IoT remains intact. Untagged access assignment on Port 1 also passed and
+was rolled back; tagged trunking remains untested. Next, continue the remaining
+WAN and cross-zone/preset traffic tests. Do not begin DSA support or off-router
+control until those `swconfig` cases pass.
 
 ## Documentation updates
 
