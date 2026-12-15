@@ -6,10 +6,10 @@ apply, confirmation, manual rollback, and timed rollback are verified on hardwar
 A Wi-Fi-attached live test was attempted and cleaned up. Source review found and
 fixed a blank-passphrase-on-edit security bug. The IoT DHCP omission is fixed in
 the POC compiler and fixtures; the authorized source deployment and live DHCP
-fix were verified with an Android client. Directional LAN/IoT traffic testing
-remains pending.
+fix were verified with an Android client. Directional LAN/IoT checks confirmed
+LAN-to-IoT forwarding and recorded an IoT-to-LAN connection refusal.
 
-**Date:** 2026-12-14
+**Date:** 2026-12-15
 
 **Branch:** `feat/uniwrt-os-networks`
 
@@ -141,7 +141,9 @@ The UI shows management-impact warnings and a pending confirmation state.
 - Creating a temporary WPA2 SSID for live persistence testing was blocked by
   the environment because it would create a reusable Wi-Fi credential. Do not
   retry that hardware write through another route without authorization.
-- Firewall rules and preset semantics need positive/negative isolation testing.
+- The LAN-to-IoT forwarding rule and IoT-to-LAN rejection have been exercised
+  with live clients. Other preset semantics and cross-zone combinations still
+  need broader testing.
 - Port behavior needs testing on the `switch0` target before broad hardware use.
 - Runtime `ucode` and real-router behavior remain separate from the new static QA
   coverage.
@@ -152,8 +154,8 @@ The UI shows management-impact warnings and a pending confirmation state.
   restarted. The compiler and rpcd backend from `caa5a2a` have since been
   deployed and verified; request further router changes only with explicit
   authorization.
-- Actual traffic isolation still needs positive and negative client traffic
-  tests; the policy compiler has only had preview and reversible apply checks.
+- Live directional testing now supplements the policy preview and reversible
+  apply checks; details and the limits of the endpoint tests are recorded below.
 
 ## Validation performed
 
@@ -249,10 +251,22 @@ The UI shows management-impact warnings and a pending confirmation state.
 - A second isolated VLAN test was intentionally left unconfirmed; automatic
   rollback cleared its token and removed the interface and switch VLAN after
   the 60-second timeout. LAN remained `192.168.1.1/24`.
-- Live testing remains incomplete for physical port assignment and positive /
-  negative cross-zone firewall behavior.
+- Live testing remains incomplete for physical port assignment and broader
+  cross-zone preset combinations.
 - The POC files remain installed on the router for continued UI testing; no test
   VLAN/config sections remain, and the normal LAN address is intact.
+- Directional client checks were run with the S23 on IoT and the ThinkPad on
+  LAN. The ThinkPad's other Wi-Fi connection initially routed probes away from
+  OpenWrt; after Wi-Fi was turned off, Windows selected Ethernet via
+  `192.168.1.1`. A TCP probe to `192.168.20.216:65000` timed out because no
+  service was listening, while the fw4 `accept_to_iot` counter increased by
+  four packets / 208 bytes, confirming LAN-to-IoT forwarding of the probe.
+- For the reverse direction, a temporary HTTP listener bound only to
+  `192.168.1.140:8765` served an empty directory. The S23's browser reported
+  `ERR_CONNECTION_REFUSED`, and the listener logged no request, consistent with
+  the IoT-to-LAN reject policy. The listener was stopped and its empty
+  directory removed. No router configuration or persistent Windows route was
+  changed during these checks.
 
 ## Exact resume point
 
@@ -260,24 +274,24 @@ Next validation steps:
 
 1. Ensure future package builds/deployments include the tested DHCPv4 option
    helper; package/release integration is not yet implemented.
-2. With a second client on LAN, test LAN-to-IoT and IoT-to-LAN traffic
-   separately; the Android IoT client currently has Internet access and
-   router-management access is blocked.
-3. Reproduce both create and edit Wi-Fi save flows. For edit, verify blank
+2. Reproduce both create and edit Wi-Fi save flows. For edit, verify blank
    passphrase retains existing security; for create, verify a supplied key
    reaches UCI. Inspect encryption and key presence only, never key value.
    Obtain authorization before any secured SSID hardware write.
-4. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
+3. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
    available; the POC package/ACL/menu Python checks already pass.
+4. Validate physical port assignment on the `switch0` target before broader
+   hardware support.
 5. Update this checkpoint after each implementation change.
 
 ## Next intended milestone
 
 The live IoT DHCP pool is fixed; the updated helper is installed, and Android
-DHCP, Internet access, and router-management blocking passed. Ensure future POC
-package builds include the helper, then test both directions of LAN/IoT
-reachability with a second client. Do not begin DSA support or off-router
-control until those `swconfig` cases pass.
+DHCP, Internet access, router-management blocking, and directional LAN/IoT
+forwarding checks passed. The next hardware milestone is Wi-Fi create/edit
+persistence testing after explicit authorization, followed by physical port
+assignment on `switch0`. Do not begin DSA support or off-router control until
+those `swconfig` cases pass.
 
 ## Documentation updates
 
