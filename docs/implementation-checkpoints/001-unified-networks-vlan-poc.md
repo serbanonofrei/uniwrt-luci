@@ -66,6 +66,9 @@ without requiring users to edit raw UCI directly.
   passphrases remain undisclosed by state discovery. The entered value can also
   be copied when the browser permits clipboard access, with an explicit error
   when it does not.
+- Generates an on-demand Wi-Fi QR code for open SSIDs or credentials entered
+  in the editor. Existing secured SSIDs require the user to enter their key;
+  the backend never returns a stored key to the UI.
 - Applies four isolation presets:
   Trusted, Guest, IoT, and Isolated/Lab.
 - Edit mode exposes a per-network access policy: Internet, router service
@@ -110,7 +113,8 @@ without requiring users to edit raw UCI directly.
   run against the local workflow changes yet.
 - Hardware UI/apply verification of the hidden-SSID toggle and replacing the
   key on an existing secured SSID.
-- Wi-Fi QR display and copying credentials for an already-configured SSID.
+- QR display and credential copying for already-configured secured SSIDs without
+  re-entering the passphrase.
 - Future phases: traffic rules, client management, VPN panel, DPI, and controller mode.
 
 ## Safety model
@@ -155,7 +159,8 @@ The UI shows management-impact warnings and a pending confirmation state.
 - The passphrase visibility toggle affects only the typed editor value; it does
   not retrieve or reveal a stored wireless key. Clipboard copying likewise
   applies only to a newly entered passphrase. Browser clipboard permission and
-  the UI feedback have not yet been visually tested on the router.
+  the UI feedback have not yet been visually tested on the router. The Wi-Fi
+  QR preview has not yet been visually checked on hardware.
 - The LAN-to-IoT forwarding rule and IoT-to-LAN rejection have been exercised
   with live clients. Other preset semantics and cross-zone combinations still
   need broader testing.
@@ -187,9 +192,11 @@ The UI shows management-impact warnings and a pending confirmation state.
   runtime, and a temporary Node.js 22.17.1 runtime whose archive checksum was
   verified against the official Node.js checksum list. This covered JavaScript
   syntax, sidebar behavior, JSON/YAML, package/ACL/menu coverage, and existing
-  theme regression checks. It was rerun after adding the passphrase visibility
-  and entered-passphrase copy controls and passed again. The temporary Node.js
-  files were removed afterward.
+  theme regression checks. It was rerun after adding the passphrase visibility,
+  entered-passphrase copy, and Wi-Fi QR controls; the QR payload unit test
+  passed. The synthetic package payload test passed for both a complete package
+  and a package missing the QR helper. The temporary Node.js files were removed
+  afterward.
 - Seventeen compiler fixture checks passed using the router's `ucode` runtime.
   The current compiler module and test script were staged under a temporary
   module path only; the tests did not modify UCI.

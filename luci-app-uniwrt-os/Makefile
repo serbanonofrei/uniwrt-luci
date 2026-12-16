@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=UniWRT OS - Intent-based Networks & VLAN manager for LuCI
-LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode
+LUCI_DEPENDS:=+luci-base +rpcd-mod-ucode +luci-lib-uqr
 LUCI_PKGARCH:=all
 
 PKG_NAME:=luci-app-uniwrt-os

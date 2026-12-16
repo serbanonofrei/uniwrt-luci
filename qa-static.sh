@@ -29,6 +29,11 @@ if [ -n "$NODE" ] && "$NODE" tests/test-sidebar.js; then
 else
   bad "sidebar behaviour (see above)"
 fi
+if [ -n "$NODE" ] && "$NODE" tests/test-uniwrt-os-wifi-qr.js; then
+  ok "Wi-Fi QR payload encoding"
+else
+  bad "Wi-Fi QR payload encoding (see above)"
+fi
 
 echo "== JSON validity =="
 while IFS= read -r f; do
@@ -136,9 +141,11 @@ required = [
     pkg / "root/usr/share/rpcd/ucode/uniwrt_os",
     pkg / "root/usr/share/ucode/uniwrt_os/compiler.uc",
     pkg / "htdocs/luci-static/resources/view/uniwrt-os/networks.js",
+    pkg / "htdocs/luci-static/resources/uniwrt_os_wifiqr.js",
     pkg / "htdocs/luci-static/uniwrt-os/style.css",
     pathlib.Path("tests/test-uniwrt-os-compiler.uc"),
     pathlib.Path("tests/test-uniwrt-os-package.sh"),
+    pathlib.Path("tests/test-uniwrt-os-wifi-qr.js"),
 ]
 for path in required:
     if not path.is_file():
@@ -196,6 +203,14 @@ if ("Copy entered passphrase" not in js_source or
         "navigator.clipboard.writeText(pskInput.value)" not in js_source or
         "Clipboard access is unavailable" not in js_source):
     print("  entered-passphrase clipboard control is missing or incomplete")
+    bad = 1
+if ("'require uqr'" not in js_source or
+        "'require uniwrt_os_wifiqr'" not in js_source or
+        "Show Wi-Fi QR code" not in js_source or
+        "+luci-lib-uqr" not in (pkg / "Makefile").read_text() or
+        "needsNewKey && !pskInput.value" not in js_source or
+        "saved keys are not exposed" not in js_source):
+    print("  Wi-Fi QR feature or its lightweight LuCI dependency is missing")
     bad = 1
 
 sys.exit(bad)

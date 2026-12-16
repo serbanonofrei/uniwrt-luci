@@ -33,6 +33,7 @@ for path in \
     usr/share/rpcd/acl.d/luci-app-uniwrt-os.json \
     usr/share/luci/menu.d/luci-app-uniwrt-os.json \
     www/luci-static/resources/view/uniwrt-os/networks.js \
+    www/luci-static/resources/uniwrt_os_wifiqr.js \
     www/luci-static/uniwrt-os/style.css; do
     if [ ! -f "$root/$path" ]; then
         echo "error: package is missing $path" >&2

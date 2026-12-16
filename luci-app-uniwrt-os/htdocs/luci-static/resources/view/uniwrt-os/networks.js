@@ -2,6 +2,8 @@
 'require view';
 'require rpc';
 'require ui';
+'require uqr';
+'require uniwrt_os_wifiqr';
 
 var callGetState = rpc.declare({
 	object: 'uniwrt_os',
@@ -193,6 +195,7 @@ return view.extend({
 				device: (st.radios && st.radios[0]) ? st.radios[0].name : 'radio0',
 				ssid: '',
 				key: '',
+				encryption: 'none',
 				isolate: false,
 				hidden: false
 			}
@@ -210,6 +213,7 @@ return view.extend({
 				device: w0.device,
 				ssid: w0.ssid,
 				key: '',
+				encryption: w0.encryption || 'none',
 				isolate: !!w0.isolate,
 				hidden: !!w0.hidden
 			};
@@ -237,11 +241,34 @@ return view.extend({
 		var pskInput = E('input', { 'type': 'password', 'class': 'cbi-input-text', 'value': '', 'placeholder': isEdit && initial.wifi.section ? _('Leave blank to keep current security; enter 8+ chars to change') : _('8–63 chars (leave blank for open)') });
 		var pskShowCheck = E('input', { 'type': 'checkbox' });
 		var pskCopyButton = E('button', { 'type': 'button', 'class': 'cbi-button', 'disabled': true }, [ _('Copy entered passphrase') ]);
+		var wifiQrButton = E('button', { 'type': 'button', 'class': 'cbi-button', 'disabled': true }, [ _('Show Wi-Fi QR code') ]);
+		var wifiQrHint = E('small', {});
+		var wifiQrPreview = E('div', { 'style': 'display:none' });
 		var isoCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.isolate ? '' : null });
 		var hiddenCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.hidden ? '' : null });
 
+		function hideWifiQrPreview() {
+			wifiQrPreview.innerHTML = '';
+			wifiQrPreview.style.display = 'none';
+			wifiQrButton.textContent = _('Show Wi-Fi QR code');
+		}
+
+		function updateWifiQrButton() {
+			var needsNewKey = initial.wifi.section && initial.wifi.encryption != 'none';
+			var keyLength = pskInput.value.length;
+			var invalidKey = keyLength > 0 && (keyLength < 8 || keyLength > 63);
+			wifiQrButton.disabled = !ssidInput.value.trim() || invalidKey || (needsNewKey && !pskInput.value);
+			wifiQrHint.textContent = invalidKey
+				? _('Wi-Fi passphrases must be 8–63 characters to generate a QR code.')
+				: (needsNewKey && !pskInput.value
+					? _('Enter the passphrase to generate a QR code; saved keys are not exposed.')
+					: _('The QR code contains the SSID and any entered passphrase.'));
+		}
+
 		pskInput.addEventListener('input', function() {
 			pskCopyButton.disabled = !pskInput.value;
+			hideWifiQrPreview();
+			updateWifiQrButton();
 		});
 		pskShowCheck.addEventListener('change', function() {
 			pskInput.type = pskShowCheck.checked ? 'text' : 'password';
@@ -261,13 +288,54 @@ return view.extend({
 				ui.addNotification(null, E('p', {}, [ _('Could not copy the entered passphrase; copy it manually.') ]), 'error');
 			});
 		});
+		wifiQrButton.addEventListener('click', function() {
+			if (wifiQrButton.disabled)
+				return;
+
+			if (wifiQrPreview.style.display != 'none') {
+				hideWifiQrPreview();
+				return;
+			}
+
+			var svg;
+
+			try {
+				var payload = uniwrt_os_wifiqr.createPayload(
+					ssidInput.value.trim(), pskInput.value, !!hiddenCheck.checked
+				);
+				svg = E(uqr.renderSVG(payload, { pixelSize: 4, ecc: 'M' }));
+			}
+			catch (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not generate the Wi-Fi QR code: %s').format(err.message || String(err))
+				]), 'error');
+				return;
+			}
+
+			svg.style.width = 'min(100%, 320px)';
+			svg.style.height = 'auto';
+			wifiQrPreview.appendChild(E('p', {}, [
+				_('This code contains the SSID and any entered passphrase. Share it only with trusted people.')
+			]));
+			wifiQrPreview.appendChild(E('div', { 'style': 'display:flex;justify-content:center;overflow:auto' }, [ svg ]));
+			wifiQrPreview.style.display = '';
+			wifiQrButton.textContent = _('Hide Wi-Fi QR code');
+		});
 
 		nameInput.addEventListener('input', function() {
 			if (!isEdit && !ssidInput.dataset.touched && nameInput.value.trim()) {
 				ssidInput.value = nameInput.value.trim();
+				hideWifiQrPreview();
+				updateWifiQrButton();
 			}
 		});
-		ssidInput.addEventListener('input', function() { ssidInput.dataset.touched = '1'; });
+		ssidInput.addEventListener('input', function() {
+			ssidInput.dataset.touched = '1';
+			hideWifiQrPreview();
+			updateWifiQrButton();
+		});
+		hiddenCheck.addEventListener('change', hideWifiQrPreview);
+		updateWifiQrButton();
 
 		var selectedPreset = initial.preset;
 		var defaultPolicy = presetPolicy(initial.preset, initial.id);
@@ -502,7 +570,10 @@ return view.extend({
 				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [
 					pskShowCheck, _('Show entered passphrase')
 				]),
-				pskCopyButton
+				pskCopyButton,
+				wifiQrButton,
+				wifiQrHint,
+				wifiQrPreview
 			]),
 			E('div', { 'class': 'uos-field', 'style': 'justify-content:center' }, [
 				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [
