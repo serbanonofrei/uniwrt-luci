@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# tests/test-apply.sh <standalone.tar.gz>
+# tests/test-apply.sh <standalone.tar.gz> [luci-theme-uniwrt-full.tar.gz]
 #
 # Exercises uniwrt-apply.sh against a fake router root (UNIWRT_ROOT), run by
 # BusyBox ash with only BusyBox applets on PATH, plus stub apk / uclient-fetch
@@ -16,7 +16,9 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT="$HERE/../uniwrt-apply.sh"
-ARCHIVE="$(cd "$(dirname "${1:?usage: $0 <standalone.tar.gz>}")" && pwd)/$(basename "$1")"
+ARCHIVE="$(cd "$(dirname "${1:?usage: $0 <standalone.tar.gz> [full-addon.tar.gz]}")" && pwd)/$(basename "$1")"
+ADDON_IN="${2:-}"
+[ -z "$ADDON_IN" ] || ADDON_IN="$(cd "$(dirname "$ADDON_IN")" && pwd)/$(basename "$ADDON_IN")"
 BUSYBOX="${BUSYBOX:-$(command -v busybox)}" || { echo "busybox is required"; exit 2; }
 UCI_BIN="${UCI_BIN:-}"
 
@@ -135,6 +137,13 @@ if printf '%s\n' "$FILES" | grep '/uniwrt.zh-cn.lmo$' >/dev/null; then
 	check "re-run with LuCI's Chinese installed" run --file "$ARCHIVE"
 	check "Chinese locale registered" [ "$(uciget luci.languages.zh_cn)" = '简体中文 (Simplified Chinese)' ]
 	rm -f "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.zh-cn.lmo"
+fi
+if printf '%s\n' "$FILES" | grep '/uniwrt.es.lmo$' >/dev/null; then
+	check "Spanish not offered while LuCI itself is untranslated" [ -z "$(uciget luci.languages.es)" ]
+	mkdir -p "$UNIWRT_ROOT/usr/lib/lua/luci/i18n"; : > "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.es.lmo"
+	check "re-run with LuCI's Spanish installed" run --file "$ARCHIVE"
+	check "Spanish locale registered" [ "$(uciget luci.languages.es)" = 'Español (Spanish)' ]
+	rm -f "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.es.lmo"
 fi
 check "theme activated on fresh install" [ "$(uciget luci.main.mediaurlbase)" = /luci-static/uniwrt ]
 check "keep.d manifest written" [ -f "$UNIWRT_ROOT/$KEEP" ]
@@ -322,8 +331,8 @@ mkdir -p "$UNIWRT_ROOT/usr/lib/opkg"
 printf 'Package: luci-base\nStatus: install user installed\n\nPackage: luci-theme-uniwrt\nVersion: 2.0.39-r1\nStatus: install user installed\n\n' > "$UNIWRT_ROOT/usr/lib/opkg/status"
 expected_remove='luci-theme-uniwrt'
 if [ "$with_language" = 1 ]; then
-	printf 'Package: luci-i18n-uniwrt-zh-cn\nDepends: luci-theme-uniwrt\nStatus: install user installed\n\n' >> "$UNIWRT_ROOT/usr/lib/opkg/status"
-	expected_remove='luci-i18n-uniwrt-zh-cn luci-theme-uniwrt'
+	printf 'Package: luci-i18n-uniwrt-zh-cn\nDepends: luci-theme-uniwrt\nStatus: install user installed\n\nPackage: luci-i18n-uniwrt-es\nDepends: luci-theme-uniwrt\nStatus: install user installed\n\n' >> "$UNIWRT_ROOT/usr/lib/opkg/status"
+	expected_remove='luci-i18n-uniwrt-es luci-i18n-uniwrt-zh-cn luci-theme-uniwrt'
 fi
 rm -f "$BB/opkg"
 cat > "$BB/opkg" <<OPKG
@@ -332,7 +341,7 @@ echo "opkg \$*" >> "\$UNIWRT_ROOT/opkg.log"
 case "\$1" in
   status) grep -A2 "^Package: \$2\$" "\$UNIWRT_ROOT/usr/lib/opkg/status" ;;
   remove) [ "\$*" = 'remove $expected_remove' ] || exit 1
-          awk -v p="\$2" -v q="\$3" 'BEGIN{RS="";ORS="\n\n"} \$2!=p && \$2!=q' "\$UNIWRT_ROOT/usr/lib/opkg/status" > "\$UNIWRT_ROOT/s.n" && mv "\$UNIWRT_ROOT/s.n" "\$UNIWRT_ROOT/usr/lib/opkg/status"
+          shift; awk -v rm=" \$* " 'BEGIN{RS="";ORS="\n\n"} index(rm, " " \$2 " ") == 0' "\$UNIWRT_ROOT/usr/lib/opkg/status" > "\$UNIWRT_ROOT/s.n" && mv "\$UNIWRT_ROOT/s.n" "\$UNIWRT_ROOT/usr/lib/opkg/status"
           rm -rf "\$UNIWRT_ROOT/www/luci-static/uniwrt" "\$UNIWRT_ROOT/etc/config/uniwrt" ;;
 esac
 OPKG
@@ -398,6 +407,29 @@ SECTION="13. rejects a wrong archive"; echo "== 13. rejects a wrong archive =="
 new_root 13; mkdir -p "$T/bogus/etc"; echo hi > "$T/bogus/etc/x"; tar czf "$T/luci-theme-uniwrt-standalone.tar.gz" -C "$T/bogus" .
 check "non-UniWRT archive refused" runfail --file "$T/luci-theme-uniwrt-standalone.tar.gz"
 check "nothing installed" [ ! -e "$UNIWRT_ROOT/$KEEP" ]
+
+if [ -n "$ADDON_IN" ]; then
+SECTION="14. editions: Full add-on, updates keep it, Standard removes it"; echo "== 14. editions: Full add-on, updates keep it, Standard removes it =="
+new_root 14; D="$T/dl14"; rm -rf "$D"; mkdir -p "$D"
+cp "$ARCHIVE" "$D/luci-theme-uniwrt-standalone.tar.gz"
+check "--full without the add-on beside the archive is refused" runfail --file "$D/luci-theme-uniwrt-standalone.tar.gz" --full
+check "…and nothing was installed" [ ! -e "$UNIWRT_ROOT/$KEEP" ]
+cp "$ADDON_IN" "$D/luci-theme-uniwrt-full.tar.gz"
+( cd "$D" && sha256sum luci-theme-uniwrt-standalone.tar.gz luci-theme-uniwrt-full.tar.gz > SHA256SUMS )
+check "--full install succeeds" run --file "$D/luci-theme-uniwrt-standalone.tar.gz" --full
+check "Traffic Map plugin installed" [ -f "$UNIWRT_ROOT/usr/share/rpcd/ucode/uniwrt-traffic" ]
+check "Traffic Map files are in the keep list" grep -q -x /usr/share/rpcd/ucode/uniwrt-traffic "$UNIWRT_ROOT/$KEEP"
+check "status reports the Full edition" bash -c "PATH='$BB' '$BUSYBOX' sh '$SCRIPT' --status 2>&1 | grep -q 'Full edition'"
+check "plain update keeps the Full edition (online)" bash -c "mkdir -p '$FAKE_GH/latest' && cp '$D'/* '$FAKE_GH/latest/' && PATH='$BB' '$BUSYBOX' sh '$SCRIPT' >/dev/null 2>&1 && [ -f '$UNIWRT_ROOT/usr/share/rpcd/ucode/uniwrt-traffic' ]"
+check "…and downloaded the add-on" grep -q 'luci-theme-uniwrt-full.tar.gz' "$UNIWRT_ROOT/fetch.log"
+echo bad > "$D/luci-theme-uniwrt-full.tar.gz"
+check "corrupt add-on refused by checksum" runfail --file "$D/luci-theme-uniwrt-standalone.tar.gz" --full
+check "…Full edition still intact" [ -f "$UNIWRT_ROOT/usr/share/rpcd/ucode/uniwrt-traffic" ]
+check "--standard switches back" run --file "$D/luci-theme-uniwrt-standalone.tar.gz" --standard
+check "Traffic Map files removed" [ ! -e "$UNIWRT_ROOT/usr/share/rpcd/ucode/uniwrt-traffic" ]
+check "theme files still present" all_present
+check "uninstall after Full leaves nothing" bash -c "cp '$ADDON_IN' '$D/luci-theme-uniwrt-full.tar.gz' && ( cd '$D' && sha256sum luci-theme-uniwrt-standalone.tar.gz luci-theme-uniwrt-full.tar.gz > SHA256SUMS ) && PATH='$BB' '$BUSYBOX' sh '$SCRIPT' --file '$D/luci-theme-uniwrt-standalone.tar.gz' --full >/dev/null 2>&1 && PATH='$BB' '$BUSYBOX' sh '$SCRIPT' --uninstall >/dev/null 2>&1 && [ ! -e '$UNIWRT_ROOT/usr/share/rpcd/ucode/uniwrt-traffic' ] && [ ! -e '$UNIWRT_ROOT/www/luci-static/uniwrt/geo/worldmap.json' ]"
+fi
 
 echo
 echo "passed: $pass  failed: $fail"

@@ -8,18 +8,65 @@ var callSystemInfo = rpc.declare({ object: 'system', method: 'info' });
 var callInterfaceDump = rpc.declare({ object: 'network.interface', method: 'dump', expect: { 'interface': [] } });
 var callDeviceStatus = rpc.declare({ object: 'network.device', method: 'status', params: ['name'] });
 
+/* Count a number shown in `el` from its previous value to `to` over `ms`
+   (one shared requestAnimationFrame loop for the whole page, running only
+   while something is moving; text is rewritten only when the formatted
+   value changes). `to` may be an array for texts built from several numbers.
+   Skipped (set directly) for reduced motion and hidden tabs. */
+function tween(el, to, fmt, ms) {
+	if (!el) return;
+	var T = window.__uniwrtTween || (window.__uniwrtTween = (function() {
+		var items = new Map(), raf = 0;
+		function ease(k) { return k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; }
+		function mix(a, b, e) { return Array.isArray(b) ? b.map(function(v, i) { return a[i] + (v - a[i]) * e; }) : a + (b - a) * e; }
+		function show(el, v, fmt) { var s = fmt(v); if (el.textContent !== s) el.textContent = s; }
+		function step(t) {
+			raf = 0;
+			items.forEach(function(it, el) {
+				var k = Math.min(1, (t - it.t0) / it.ms);
+				el._uv = mix(it.from, it.to, ease(k));
+				/* text changes need layout: ~20 updates a second reads as smooth counting */
+				if (k >= 1 || t - (it.shown || 0) >= 48) { it.shown = t; show(el, el._uv, it.fmt); }
+				if (k >= 1) items.delete(el);
+			});
+			if (items.size) raf = window.requestAnimationFrame(step);
+		}
+		return function(el, to, fmt, ms) {
+			var from = el._uv, still = document.hidden ||
+				(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+			var ok = from != null && (Array.isArray(to) ? Array.isArray(from) && from.length === to.length && to.every(isFinite) && from.every(isFinite) : isFinite(from) && isFinite(to));
+			if (!ok || still) { items.delete(el); el._uv = to; show(el, to, fmt); return; }
+			items.set(el, { from: from, to: to, fmt: fmt, ms: ms || 800, t0: window.performance.now() });
+			if (!raf) raf = window.requestAnimationFrame(step);
+		};
+	})());
+	T(el, to, fmt, ms);
+}
+
 return baseclass.extend({
 	prevStats: null, prevTime: null,
 	netDevice: null, netLabel: null, netChecked: false, linkSpeed: null,
 	numCores: 1,
 
 	__init__: function() {
-		var self = this;
-		L.resolveDefault(fs.read('/proc/cpuinfo'), '').then(function(text) {
-			var m = text.match(/^processor\s*:/gm);
-			self.numCores = (m && m.length) || 1;
+		var self = this, known = null;
+		/* the core count never changes: read /proc/cpuinfo once per browser session */
+		try { known = parseInt(sessionStorage.getItem('uniwrt-cores'), 10) || null; } catch (e) {}
+		this.cores = known ? Promise.resolve(known) : L.resolveDefault(fs.read('/proc/cpuinfo'), '').then(function(text) {
+			var m = String(text || '').match(/^processor\s*:/gm), n = (m && m.length) || 1;
+			try { sessionStorage.setItem('uniwrt-cores', n); } catch (e) {}
+			return n;
 		});
+		this.knownCores = known;
+		this.cores.then(function(n) { self.numCores = n; });
 		this.setup();
+	},
+
+	/* Enhanced animation: the light live figures refresh every 2 s instead of
+	   5 s. Setting (System -> UniWRT Theme): auto = on with 2+ CPU cores. */
+	interval: function(cores) {
+		var m = document.documentElement.getAttribute('data-uniwrt-motion');
+		return (m === '1' || (m !== '0' && cores >= 2)) ? 2 : 5;
 	},
 
 	icons: {
@@ -47,6 +94,8 @@ return baseclass.extend({
 		var cached = null;
 		try { cached = sessionStorage.getItem('uniwrt-stat-' + name); } catch(e) {}
 		val.textContent = cached || '--';
+		/* the next page carries on counting from the value shown on the last one */
+		if (cached && /%$/.test(cached)) val._uv = parseFloat(cached);
 		el.appendChild(val);
 		return el;
 	},
@@ -62,11 +111,85 @@ return baseclass.extend({
 		this.box.appendChild(this.cpuEl);
 		this.box.appendChild(this.ramEl);
 		this.box.appendChild(this.uptimeEl);
+		if (document.documentElement.getAttribute('data-uniwrt-inet') !== '0')
+			this.setupInternet();
 		this.tick();
 		/* use LuCI's poll loop instead of setInterval so it batches with the
 		   framework's polling; tick() itself skips while the tab is hidden */
-		poll.add(L.bind(this.tick, this), 5);
+		/* Start straight away, as LuCI's own loop expects: starting it later,
+		   after LuCI has set up its header indicators, would add a
+		   "Refreshing" badge. The pace is the remembered one (or 5 s on the
+		   very first page), switched once the core count is known; the new
+		   task is added before the old one goes, so the loop never stops. */
+		var self = this, task = L.bind(this.tick, this);
+		this.every = this.knownCores ? this.interval(this.knownCores) : 5;
+		try { window.__uniwrtEvery = this.every; } catch (e) {}
+		poll.add(task, this.every);
 		poll.start();
+		this.cores.then(function(n) {
+			var every = self.interval(n);
+			if (every === self.every) return;
+			poll.add(L.bind(self.tick, self), every);
+			poll.remove(task);
+			self.every = every;
+			try { window.__uniwrtEvery = every; } catch (e) {}
+		});
+	},
+
+	/* Internet light: one ping to 1.1.1.1 (8.8.8.8 if that fails) every 30 s,
+	   only while the tab is visible. The last answer is kept for the browser
+	   session so a page change shows it at once instead of re-checking. */
+	setupInternet: function() {
+		var el = document.createElement('span'), dot = document.createElement('i'), txt = document.createElement('span');
+		el.className = 'u-chip u-inet';
+		dot.className = 'u-inet-dot';
+		txt.className = 'indicator-value';
+		el.appendChild(dot); el.appendChild(txt);
+		this.box.insertBefore(el, this.box.firstChild);
+		this.inetEl = el; this.inetTxt = txt;
+
+		var last = null, self = this;
+		try { last = JSON.parse(sessionStorage.getItem('uniwrt-inet') || 'null'); } catch (e) {}
+		this.showInternet(last ? last.ok : null);
+		var wait = last ? Math.max(0, 30000 - (Date.now() - last.t)) : 0;
+		var run = function() {
+			if (document.hidden) { self.inetTimer = setTimeout(run, 5000); return; }
+			self.checkInternet().then(function() { self.inetTimer = setTimeout(run, 30000); });
+		};
+		this.inetTimer = setTimeout(run, wait);
+		document.addEventListener('visibilitychange', function() {
+			if (document.hidden) return;
+			var l = null;
+			try { l = JSON.parse(sessionStorage.getItem('uniwrt-inet') || 'null'); } catch (e) {}
+			if (!l || Date.now() - l.t > 30000) { clearTimeout(self.inetTimer); run(); }
+		});
+	},
+
+	checkInternet: function() {
+		var self = this;
+		if (this.inetBusy) return this.inetBusy;
+		/* true: replies; false: no reply; null: could not run ping at all
+		   (e.g. the login session expired), which says nothing about the
+		   internet, so the light is left as it was */
+		var ping = function(ip) {
+			return fs.exec('/bin/ping', [ '-c', '1', '-W', '2', '-q', ip ])
+				.then(function(r) { return r && r.code === 0; }, function() { return null; });
+		};
+		return (this.inetBusy = ping('1.1.1.1').then(function(ok) { return ok || ping('8.8.8.8').then(function(ok2) { return ok2 == null ? ok : ok2; }); }).then(function(ok) {
+			self.inetBusy = null;
+			if (ok == null) return;
+			try { sessionStorage.setItem('uniwrt-inet', JSON.stringify({ ok: ok, t: Date.now() })); } catch (e) {}
+			self.showInternet(ok);
+			document.dispatchEvent(new CustomEvent('uniwrt-internet', { detail: { ok: ok } }));
+		}));
+	},
+
+	showInternet: function(ok) {
+		if (!this.inetEl) return;
+		this.inetEl.setAttribute('data-state', ok == null ? 'unknown' : ok ? 'up' : 'down');
+		this.inetTxt.textContent = ok == null ? _('Internet') : ok ? _('Online') : _('Offline');
+		this.inetEl.title = ok == null ? _('Checking internet access…')
+			: ok ? _('The router can reach the internet') : _('The router cannot reach the internet');
 	},
 
 	tick: function() {
@@ -74,11 +197,19 @@ return baseclass.extend({
 		/* LuCI's poll loop keeps running in background tabs; don't make the
 		   router answer system.info for a page nobody is looking at */
 		if (document.hidden) return;
-		L.resolveDefault(callSystemInfo(), {}).then(function(info) {
+		/* system.info and the kernel's CPU counters go out in the same batch;
+		   CPU usage is the busy share of CPU time since the previous tick */
+		Promise.all([
+			L.resolveDefault(callSystemInfo(), {}),
+			L.resolveDefault(fs.read('/proc/stat'), '')
+		]).then(function(r) {
+			var info = r[0];
+			self.cpuUsage(r[1]);
 			self.updateSystem(info);
 			/* publish for same-page consumers (the overview dashboard) so the two
-			   widgets don't both hit ubus system.info every poll cycle */
-			try { window.__uniwrtInfo = { t: Date.now(), info: info }; } catch (e) {}
+			   widgets don't both hit the router every poll cycle, and show the
+			   same CPU figure */
+			try { window.__uniwrtInfo = { t: Date.now(), info: info, cpu: self.cpuPct }; } catch (e) {}
 		});
 
 		if (!this.netChecked) {
@@ -140,13 +271,29 @@ return baseclass.extend({
 		L.resolveDefault(callDeviceStatus(this.netDevice), {}).then(function(dev) { self.updateNet(dev); });
 	},
 
+	/* first line of /proc/stat: cpu user nice system idle iowait irq softirq steal ... */
+	cpuUsage: function(stat) {
+		var m = String(stat || '').match(/^cpu\s+([\d\s]+)/);
+		if (!m) { this.cpuPct = null; return; }
+		var v = m[1].trim().split(/\s+/).map(Number), total = 0;
+		for (var i = 0; i < v.length && i < 8; i++) total += v[i];   /* guest time is already in user */
+		var idle = v[3] + (v[4] || 0), p = this.prevCpu, now = Date.now();
+		/* after a pause (background tab) the difference would be a long average */
+		var raw = (p && total > p.total && now - p.t < 20000) ? Math.max(0, Math.min(100, (1 - (idle - p.idle) / (total - p.total)) * 100)) : null;
+		/* light smoothing: the busy share of a 5 s window swings a lot on a router */
+		this.cpuPct = raw == null ? null : (this.cpuPct == null ? raw : this.cpuPct * .4 + raw * .6);
+		this.prevCpu = { total: total, idle: idle, t: now };
+	},
+
 	updateSystem: function(info) {
 		if (!info) return;
 		if (info.load && info.load.length) {
 			var load1 = info.load[0] / 65536;
-			var pct = Math.min(load1 / this.numCores, 1) * 100;
+			/* real CPU usage once two readings exist; the load average until then
+			   (and wherever the counters can't be read) */
+			var pct = this.cpuPct != null ? this.cpuPct : Math.min(load1 / this.numCores, 1) * 100;
 			var s = pct.toFixed(0) + '%';
-			this.cpuEl.querySelector('.indicator-value').textContent = s;
+			tween(this.cpuEl.querySelector('.indicator-value'), pct, function(v) { return v.toFixed(0) + '%'; });
 			try { sessionStorage.setItem('uniwrt-stat-cpu', s); } catch(e) {}
 			this.cpuEl.title = _('CPU: %s (load %s, cores: %d)').format(s, load1.toFixed(2), this.numCores);
 			this.setLevel(this.cpuEl, pct < 60 ? 'ok' : pct < 85 ? 'warn' : 'crit');
@@ -155,7 +302,7 @@ return baseclass.extend({
 			var total = info.memory.total;
 			var avail = info.memory.available || info.memory.free;
 			var pct = ((total - avail) / total * 100).toFixed(0);
-			this.ramEl.querySelector('.indicator-value').textContent = pct + '%';
+			tween(this.ramEl.querySelector('.indicator-value'), +pct, function(v) { return v.toFixed(0) + '%'; });
 			try { sessionStorage.setItem('uniwrt-stat-ram', pct + '%'); } catch(e) {}
 			this.ramEl.title = _('Memory: %s / %s (%s)').format(this.fmtBytes(total - avail), this.fmtBytes(total), pct + '%');
 			this.setLevel(this.ramEl, pct < 60 ? 'ok' : pct < 85 ? 'warn' : 'crit');
@@ -178,7 +325,10 @@ return baseclass.extend({
 				var rxS = Math.max((rx - this.prevStats.rx) / dt, 0);
 				var txS = Math.max((tx - this.prevStats.tx) / dt, 0);
 				var txt = '\u2193' + this.fmtMbps(rxS) + ' \u2191' + this.fmtMbps(txS) + ' Mbps';
-				this.netEl.querySelector('.indicator-value').textContent = txt;
+				var self = this;
+				tween(this.netEl.querySelector('.indicator-value'), [ rxS, txS ], function(v) {
+					return '\u2193' + self.fmtMbps(v[0]) + ' \u2191' + self.fmtMbps(v[1]) + ' Mbps';
+				});
 				try { sessionStorage.setItem('uniwrt-stat-net', txt); } catch(e) {}
 				this.netEl.title = (this.netLabel || this.netDevice) + ': \u2193 ' + this.fmtSpeedFull(rxS) + ' / \u2191 ' + this.fmtSpeedFull(txS);
 				var peak = Math.max(rxS, txS);

@@ -340,8 +340,14 @@ The UI shows management-impact warnings and a pending confirmation state.
   The first PR run passed static QA but found that the SDK script attempted to
   compile `luci-i18n-uniwrt-zh-cn` as a standalone target. That language package
   is generated while compiling its parent theme; the script now compiles only
-  the package targets and still collects the generated language asset. SDK
-  reruns are pending. Docker and the SDK are unavailable in this workstation.
+  package targets and collects generated language assets. After syncing the
+  newer theme workflow, the SDK script also builds the standard and full theme
+  packages alongside the Networks/VLAN app, while preserving release-specific
+  app assets and payload checks. SDK reruns are pending. Docker and the SDK are
+  unavailable in this workstation. After the sync, shell syntax, workflow YAML,
+  package JSON, and whitespace checks passed locally. The complete static QA
+  script could not run because Git Bash cannot locate Node or `python3`; rerun
+  those checks in CI.
 - Read-only WAN/DNS checks found the physical `wan` interface down and the
   wireless `wwan` uplink active on `phy0-sta0` (`10.117.123.92`). The router
   resolved `openwrt.org`, pinged `1.1.1.1`, and fetched the HTTP page. A wired

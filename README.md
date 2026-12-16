@@ -35,13 +35,26 @@ the intent-layer package remain separate so each mode can be tested independentl
 
 ### Quick install
 
-Run on your router over SSH — installs or updates to the latest release ([standalone](#standalone-install-recommended), so firmware upgrades keep working):
+Run on your router over SSH — installs or updates to the latest release ([standalone](#standalone-install-recommended), so firmware upgrades keep working). It shows your router's details and asks which [edition](#editions-standard-and-full) to install:
 
 ```sh
 wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/uniwrt-apply.sh && sh /tmp/uniwrt-apply.sh
 ```
 
+If it stops at *Connecting to … Connection timed out* while the router otherwise has Internet, OpenWrt's built-in downloader is having trouble with github.com on your router. Use curl instead (install it with `apk add curl` on 25.12, or `opkg update && opkg install curl` on 23.05 / 24.10). The installer then uses curl for its own downloads too:
+
+```sh
+curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/uniwrt-apply.sh && sh /tmp/uniwrt-apply.sh
+```
+
 ---
+
+## What's new
+
+- **v2.0.61 — smarter installer.** The installer now tells a main router from an access point, recommends Standard or Full for your router with the reason, checks free flash first, and has an **Advanced** menu for package installs, specific versions and keeping your current theme.
+- **v2.0.60 — Full edition and Traffic Map.** A new optional [Full edition](#editions-standard-and-full) adds the Traffic Map: where your internet traffic goes, by country, live on a world map. Plus the **Internet light** in the header (green online, red offline) and the installer menu.
+
+Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releases) page.
 
 ## Screenshots
 
@@ -71,6 +84,14 @@ wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
     <td align="center"><sub><b>Theme settings</b></sub></td>
   </tr>
   <tr>
+    <td width="50%"><img src="docs/screenshots/traffic-map.png" alt="Traffic Map: a world map of where internet traffic goes, by country"></td>
+    <td width="50%"><img src="docs/screenshots/traffic-map-light.png" alt="Traffic Map in light mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Traffic Map (Full edition)</b></sub></td>
+    <td align="center"><sub><b>Traffic Map, light mode</b></sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/login.png" alt="Login page"></td>
     <td width="50%"><img src="docs/screenshots/mobile.png" alt="Dashboard and menu on a phone"></td>
   </tr>
@@ -90,12 +111,16 @@ wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - Optionally open every menu section at once instead of only the current one
 - In single-section mode, opening a section closes its siblings; expanded mode lets sections toggle independently
 - Off-canvas menu on phones and tablets
+- UniWRT's overview, network map and settings links appear only in UniWRT's navigation; its settings page is available only while UniWRT is active
 
 **Dashboard**
-- System, CPU load, memory and uptime at a glance
-- Network interfaces, wireless radios and connected clients: Wi-Fi stations first with their signal, including stations on other access points when usteer is installed
+- System, CPU usage, memory and uptime at a glance, with the chip temperature where the router has a sensor
+- Network interfaces with the number of active connections, and wireless networks with how many devices are on each and how busy each Wi-Fi channel is
+- **Check Internet** button: pings the gateway (on an access point, the main router) and `1.1.1.1`, looks up `openwrt.org` with the router's own DNS, and says which step fails. It only runs when you press it
+- Connected clients: Wi-Fi stations first with their signal, including stations on other access points when usteer is installed, plus the busiest Wi-Fi devices right now with their live speed
 - Flash, RAM and swap usage
-- Live WAN throughput with peak, last-24-hour and since-boot totals
+- Live WAN throughput with a five-minute download/upload graph, peak, last-24-hour and since-boot totals
+- Smooth live figures: numbers count, bars glide and the traffic graph scrolls continuously; the uptime card ticks every second. **Enhanced animation** (on automatically for routers with 2+ CPU cores, adjustable under *System → UniWRT Theme*) refreshes CPU, memory and traffic every 2 s instead of 5 s
 - Quick-action tiles for the pages you use most
 
 **Network Map**
@@ -104,24 +129,32 @@ wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - Shows which LAN port each wired device is plugged into, and works on access points too: behind another router it shows that router as the uplink and looks up device IP addresses itself
 - Device types detected automatically: phones (including iPhones and Androids that hide their real address), tablets, laptops, computers, TVs, cameras, smart plugs, printers, NAS boxes, consoles and more
 - Tap any device to rename it or pick its icon (CCTV, TV, appliance, IoT, …); choices are saved on the router and kept across upgrades
+- Disconnect a Wi-Fi device, or block it from every Wi-Fi network of the router (saved in the standard Wi-Fi MAC filter, so it survives restarts). Blocked devices are listed at the top of the map, where they can be allowed again
 - Built for low-end routers: one small batched request per refresh, nothing polled when the page is closed or the tab is in the background, all drawing done in your browser
+
+**Traffic Map** — Full edition
+- World map of where this router's internet traffic goes right now: countries light up by how much they carry, with animated arcs from your country to the busiest ones
+- Live download and upload, countries, connections, and a table of the top countries with speed, data transferred and connection count
+- The router only reads its connection table, only while the page is open; the country lookup, the map and the animation all run in your browser. No address ever leaves your network
+- Country data: [IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0), refreshed with every release; map: Natural Earth (public domain)
+- On an access point the main router handles internet traffic, so the map stays mostly empty there
 
 **Appearance**
 - Light, dark, or automatic (follows your operating system), switchable from the header
 - Separate accent colours for light and dark mode
 - Adjustable base font size
-- Simplified Chinese translations for the theme's settings, dashboard, network map and sign-in screens
+- Simplified Chinese and Spanish translations for the theme's settings, dashboard, network map and sign-in screens
 - No flash of the wrong theme while a page loads
 
 **Software page**
 - **Upgrade all** button on *System → Software → Updates* (OpenWrt 25.12+, apk): upgrades every package with an update in one go, with the package count and a confirmation first. It runs the page's own `apk upgrade` helper. With opkg (23.05 / 24.10) it is not offered, because OpenWrt warns that upgrading every package there can break a router.
 
 **Under the hood**
-- Live status bar in the header: CPU, memory, throughput and uptime
+- Live status bar in the header: an **Internet light** (green when the router can reach the internet, red when it cannot), CPU, memory, throughput and uptime. The light reuses its last answer across pages and also shows on the Network Map's router
 - Every stock LuCI component styled — tables, tabs, dialogs, tooltips, badges, progress bars, validation states — with checkboxes rendered as switches
 - Settings stored in UCI (`/etc/config/uniwrt`) and kept across upgrades
 - Architecture-independent `.ipk` and `.apk` packages
-- Fully self-contained: no web fonts, no CDNs, no telemetry
+- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet light (one ping to `1.1.1.1`, or `8.8.8.8` if that fails, every 30 seconds while LuCI is open in a visible tab — it can be switched off) and the Internet check when you press it
 
 ---
 
@@ -136,6 +169,30 @@ There are two ways to install UniWRT. Both install exactly the same files — th
 | Update | Run the script again | `apk add` / `opkg install` the new file |
 | Uninstall | `sh uniwrt-apply.sh --uninstall` | `apk del` / `opkg remove` |
 
+### Editions: Standard and Full
+
+| | Standard (recommended) | Full |
+|---|---|---|
+| Dashboard, Network Map, live header, themes, settings | ✅ | ✅ |
+| Traffic Map (countries on a world map) | — | ✅ |
+| Extra flash | — | about 1.5 MB |
+| Best for | any router | 2+ CPU cores and 128 MB+ RAM, routing your internet connection |
+
+Run in a terminal, the installer looks at the router first: model, OpenWrt version, CPU cores, RAM, free flash, what is installed, and whether this box is the **main router** (its internet route leaves through a NAT/masquerading firewall zone) or an **access point** behind another router. It then recommends an edition and says why in one line — Full on a main router with 2+ cores and enough RAM and flash, Standard everywhere else — and warns when Full is a poor fit.
+
+```
+  1) Install Standard edition
+  2) Install Full edition  (recommended)
+  3) Advanced — package install, a specific version, keep current theme
+  4) Status — check the installed files
+  5) Remove UniWRT
+  0) Exit
+```
+
+**Advanced** covers everything else: install as an apk/opkg package (downloaded and checksum-verified for your OpenWrt version), install or roll back to a specific version, or install without switching the active theme. Each asks which edition. Updates keep the edition you picked; switching back to Standard removes the Full files. The installer refuses before changing anything if the files would not fit in the free flash.
+
+The Full edition turns on per-connection byte counting (`net.netfilter.nf_conntrack_acct=1`), which the Traffic Map needs.
+
 ### Standalone install (recommended)
 
 Paste this one line into an SSH session on the router. Works on OpenWrt 23.05, 24.10 and 25.12:
@@ -148,10 +205,12 @@ It fetches the installer from the latest release, which then downloads the theme
 
 | Command | What it does |
 |---|---|
-| `sh uniwrt-apply.sh` | Install, or update to the latest release, and make UniWRT the active theme |
+| `sh uniwrt-apply.sh` | In a terminal: show the menu. Otherwise install, or update to the latest release, and make UniWRT the active theme |
+| `sh uniwrt-apply.sh --standard` / `--full` | Install or update that edition without the menu |
+| `sh uniwrt-apply.sh --package [--full]` | Install as an apk/opkg package instead (downloads the right files for your OpenWrt version) |
 | `sh uniwrt-apply.sh --keep-theme` | Update UniWRT's files but leave LuCI on whichever theme it is using |
 | `sh uniwrt-apply.sh --version v2.0.39` | Install a specific release |
-| `sh uniwrt-apply.sh --file /tmp/luci-theme-uniwrt-standalone.tar.gz` | Install from a downloaded archive (no internet needed on the router) |
+| `sh uniwrt-apply.sh --file /tmp/luci-theme-uniwrt-standalone.tar.gz` | Install from a downloaded archive (no internet needed on the router). For `--full`, put `luci-theme-uniwrt-full.tar.gz` from the same release next to it |
 | `sh uniwrt-apply.sh --status` | Show the installed version, how it is installed, and check that every file is present |
 | `sh uniwrt-apply.sh --uninstall` | Remove UniWRT and switch LuCI back to Bootstrap |
 
@@ -161,7 +220,7 @@ It fetches the installer from the latest release, which then downloads the theme
 
 Attended Sysupgrade asks OpenWrt's build servers for a firmware image containing every installed **package**. The servers only know packages from the official feeds, so a theme installed from a downloaded package makes the request fail.
 
-The standalone install copies the theme's files into place without registering a package, so the upgrade request never mentions it. When switching from the package, the script removes it and then checks the package database — the same files the upgrade tools read — to confirm it is really gone. It records the files in `/lib/upgrade/keep.d/uniwrt-standalone` — OpenWrt's standard list of extra files to keep — so `sysupgrade` carries the theme and your settings into the new firmware whenever *Keep settings* is enabled. The archive uses the same built theme files as the `.ipk` and also bundles UniWRT's Simplified Chinese catalog for standalone installs.
+The standalone install copies the theme's files into place without registering a package, so the upgrade request never mentions it. When switching from the package, the script removes it and then checks the package database — the same files the upgrade tools read — to confirm it is really gone. It records the files in `/lib/upgrade/keep.d/uniwrt-standalone` — OpenWrt's standard list of extra files to keep — so `sysupgrade` carries the theme and your settings into the new firmware whenever *Keep settings* is enabled. The archive uses the same built theme files as the `.ipk` and also bundles UniWRT's Simplified Chinese and Spanish catalogs for standalone installs.
 </details>
 
 ### Package install
@@ -176,17 +235,26 @@ Download the package for your OpenWrt release from the [latest release](https://
 
 ```sh
 # OpenWrt 25.12 and newer
-apk add --allow-untrusted /tmp/luci-theme-uniwrt-*.apk /tmp/luci-i18n-uniwrt-zh-cn-*.apk
+apk add --allow-untrusted /tmp/luci-theme-uniwrt-[0-9]*.apk
 
 # OpenWrt 23.05 / 24.10
-opkg install /tmp/luci-theme-uniwrt_*_all.ipk /tmp/luci-i18n-uniwrt-zh-cn_*.ipk
+opkg install /tmp/luci-theme-uniwrt_*_all.ipk
 ```
+
+For the **Full edition**, also install `luci-theme-uniwrt-full` from the same release (`luci-theme-uniwrt-full-<version>-r1.apk`, or `luci-theme-uniwrt-full_<version>…_all.ipk`).
 
 Not sure which you have? Run `command -v apk` on the router — if it prints a path, use the `.apk`. `--allow-untrusted` is needed because the package comes from GitHub rather than a signed OpenWrt feed.
 
-UniWRT follows LuCI's selected language. The recommended standalone archive includes the Simplified Chinese translation. When installing the theme as a package, install the matching `luci-i18n-uniwrt-zh-cn` package from the same release as well. For an IPK, choose the language package whose filename includes your OpenWrt release. LuCI's own Chinese translation (`luci-i18n-base-zh-cn`) needs to be installed too, so the rest of LuCI switches with the theme. Then choose **简体中文** under *System → System → Language and Style*.
+UniWRT follows LuCI's selected language. Translations: **简体中文** (Simplified Chinese) and **Español** (Spanish, by [@Alexeiare21](https://github.com/Alexeiare21)).
 
-To uninstall both packages, run `apk del luci-i18n-uniwrt-zh-cn luci-theme-uniwrt` (25.12+) or `opkg remove luci-i18n-uniwrt-zh-cn luci-theme-uniwrt` (23.05 / 24.10). If only the theme is installed, omit the language package name.
+| Language | UniWRT package | LuCI's own translation |
+|:---|:---|:---|
+| 简体中文 | `luci-i18n-uniwrt-zh-cn` | `luci-i18n-base-zh-cn` |
+| Español | `luci-i18n-uniwrt-es` | `luci-i18n-base-es` |
+
+The recommended standalone archive already includes both. When installing the theme as a package, also install the UniWRT language package from the same release; for an IPK, pick the file whose name includes your OpenWrt release. Either way, install LuCI's own translation too (e.g. `apk add luci-i18n-base-es`) so the rest of LuCI switches with the theme, then choose the language under *System → System → Language and Style*.
+
+To uninstall the packages, run `apk del luci-i18n-uniwrt-es luci-i18n-uniwrt-zh-cn luci-theme-uniwrt` (25.12+) or `opkg remove …` with the same names (23.05 / 24.10), leaving out any language package you didn't install.
 
 ### Selecting the theme
 
@@ -213,6 +281,7 @@ Open *System → UniWRT Theme* in the web interface, or edit `/etc/config/uniwrt
 | `font_size` | `13` · `14` · `16` · `18` | `14` | Base font size in pixels |
 | `status_bar` | `0` · `1` | `1` | Show the live status bar in the header |
 | `overview` | `0` · `1` | `1` | Show the UniWRT dashboard in the menu |
+| `internet_light` | `0` · `1` | `1` | Green/red Internet light in the header (pings `1.1.1.1` every 30 s while LuCI is open) |
 | `rail_collapsed` | `0` · `1` | `0` | Start with the sidebar collapsed on desktop |
 | `menu_expanded` | `0` · `1` | `0` | Open one section at a time (0), or start with all sections open and toggle each independently (1) |
 | `netmap_interval` | `3` – `60` | `5` | Seconds between Network Map refreshes while the map is open |

@@ -34,7 +34,13 @@ if [ -n "${BUSYBOX_SRC:-}" ]; then
 else
 	if [ ! -d "busybox-$BBVER" ]; then
 		log "downloading BusyBox $BBVER"
-		curl -fsSL -o bb.tar.bz2 "https://www.busybox.net/downloads/busybox-$BBVER.tar.bz2"
+		# busybox.net is sometimes unreachable; OpenWrt's own source mirror
+		# carries the same tarball (the checksum below guards either way)
+		for url in "https://www.busybox.net/downloads/busybox-$BBVER.tar.bz2" \
+		           "https://sources.openwrt.org/busybox-$BBVER.tar.bz2"; do
+			curl -fsSL --connect-timeout 20 --retry 2 -o bb.tar.bz2 "$url" && break
+			log "download failed: $url"
+		done
 		echo "$BBHASH  bb.tar.bz2" | sha256sum -c - >&2
 		tar xjf bb.tar.bz2
 	fi
@@ -62,7 +68,15 @@ grep -q '^# CONFIG_FEATURE_TR_CLASSES is not set' "$BB/.config" || { log "unexpe
 
 # --- uci ----------------------------------------------------------------------
 P="$W/prefix"
-for r in libubox uci; do [ -d "$r" ] || git clone -q --depth 1 "https://github.com/openwrt/$r.git"; done
+# libubox is pinned: its 2026-10-20 / 11-27 pkg-config changes install
+# libubox.pc from the source dir, which breaks the out-of-tree build used here
+LIBUBOX_REV=a396f38a8568a1d670c240465cd8d24fdfdf6463
+if [ ! -d libubox ]; then
+	git init -q libubox
+	git -C libubox fetch -q --depth 1 https://github.com/openwrt/libubox.git "$LIBUBOX_REV"
+	git -C libubox checkout -q FETCH_HEAD
+fi
+[ -d uci ] || git clone -q --depth 1 https://github.com/openwrt/uci.git
 log "building libubox + uci"
 ( cd libubox && cmake -S . -B b -DCMAKE_INSTALL_PREFIX="$P" -DBUILD_LUA=OFF -DBUILD_EXAMPLES=OFF >/dev/null && cmake --build b -j8 >/dev/null && cmake --install b >/dev/null )
 ( cd uci && cmake -S . -B b -DCMAKE_INSTALL_PREFIX="$P" -DBUILD_LUA=OFF -DCMAKE_C_FLAGS="-I$P/include" \

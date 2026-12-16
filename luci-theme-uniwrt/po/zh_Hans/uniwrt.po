@@ -596,3 +596,210 @@ msgstr "内存使用率"
 
 msgid "Show every section of the side menu opened up, instead of only the section of the current page. Sections can still be folded by clicking them."
 msgstr "展开侧栏菜单中的所有分组，而非仅展开当前页面所在的分组。仍可通过点击折叠分组。"
+
+msgid "%d%% busy"
+msgstr "%d%% 繁忙"
+
+msgid "%s (%s) will be refused on every Wi-Fi network of this router, also after a restart. It isn’t blocked on wired ports."
+msgstr "%s（%s）将被本路由器的所有 Wi-Fi 网络拒绝，重启后依然有效。有线端口不受影响。"
+
+msgid "%s was disconnected."
+msgstr "%s 已断开连接。"
+
+msgid "Allow"
+msgstr "允许"
+
+msgid "Block %s?"
+msgstr "屏蔽 %s？"
+
+msgid "Block"
+msgstr "屏蔽"
+
+msgid "Blocked devices"
+msgstr "已屏蔽的设备"
+
+msgid "Block…"
+msgstr "屏蔽…"
+
+msgid "CPU"
+msgstr "CPU"
+
+msgid "Check Internet"
+msgstr "检查互联网"
+
+msgid "Checking…"
+msgstr "正在检查…"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Could not disconnect: %s"
+msgstr "无法断开连接：%s"
+
+msgid "Disconnect"
+msgstr "断开连接"
+
+msgid "Drop the connection now. The device may reconnect after a minute."
+msgstr "立即断开连接。设备可能在一分钟后重新连接。"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Gateway %s"
+msgstr "网关 %s"
+
+msgid "Internet (%s)"
+msgstr "互联网（%s）"
+
+msgid "Internet is working."
+msgstr "互联网连接正常。"
+
+msgid "Keep this device off every Wi-Fi network of this router"
+msgstr "禁止此设备连接本路由器的任何 Wi-Fi 网络"
+
+msgid "Name lookup (%s)"
+msgstr "域名解析（%s）"
+
+msgid "No answer"
+msgstr "无响应"
+
+msgid "OK"
+msgstr "正常"
+
+msgid "Ping the gateway and the Internet, and look up a name, from this router"
+msgstr "从本路由器 ping 网关和互联网，并解析一个域名"
+
+msgid "Share of time the channel was in use, by this router or its neighbours"
+msgstr "信道被本路由器或附近设备占用的时间比例"
+
+msgid "The Internet answers but name lookups fail: check the DNS settings."
+msgstr "互联网有响应，但域名解析失败：请检查 DNS 设置。"
+
+msgid "The Wi-Fi networks restart for a few seconds to apply this, so other devices reconnect briefly. To allow it again, use the blocked devices list at the top of the Network Map."
+msgstr "Wi-Fi 网络将重启几秒钟以应用此设置，其他设备会短暂重新连接。如需重新允许，请使用网络地图顶部的已屏蔽设备列表。"
+
+msgid "The check could not run: %s"
+msgstr "无法运行检查：%s"
+
+msgid "The gateway answers but the Internet doesn’t: check the main router or the Internet provider."
+msgstr "网关有响应，但互联网无响应：请检查主路由器或互联网服务商。"
+
+msgid "These devices are refused on this router’s Wi-Fi."
+msgstr "这些设备被本路由器的 Wi-Fi 拒绝。"
+
+msgid "This router can’t reach its gateway: check the cable or the uplink."
+msgstr "本路由器无法连接到网关：请检查网线或上行连接。"
+
+msgid "%d blocked device"
+msgid_plural "%d blocked devices"
+msgstr[0] "%d 台已屏蔽的设备"
+
+msgid "Busiest right now"
+msgstr "当前最活跃"
+
+msgid "Wi-Fi devices"
+msgstr "Wi-Fi 设备"
+
+msgid "No Wi-Fi traffic right now"
+msgstr "当前无 Wi-Fi 流量"
+
+msgid "Active connections"
+msgstr "活动连接"
+
+msgid "Connections this router is tracking right now, and the most it can track"
+msgstr "本路由器当前跟踪的连接数，以及可跟踪的最大连接数"
+
+msgid "max %s Mbps"
+msgstr "峰值 %s Mbps"
+
+msgid "Last minute"
+msgid_plural "Last %d minutes"
+msgstr[0] "最近 %d 分钟"
+
+msgid "%d device connected"
+msgid_plural "%d devices connected"
+msgstr[0] "已连接 %d 台设备"
+
+msgid "Enhanced animation"
+msgstr "增强动画"
+
+msgid "Refresh CPU, memory and traffic every 2 seconds instead of 5, for the smoothest live figures and graph. Each refresh is a few small requests, so turn it off on a slow router."
+msgstr "每 2 秒（而不是 5 秒）刷新一次 CPU、内存和流量，让实时数据和图表最流畅。每次刷新都会发出几个小请求，因此在性能较弱的路由器上请关闭。"
+
+msgid "Automatic (on for routers with 2 or more CPU cores)"
+msgstr "自动（CPU 为 2 核或以上的路由器开启）"
+
+msgid "On"
+msgstr "开启"
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "%ds"
+msgstr "%d秒"
+
+msgid "Checking internet access…"
+msgstr "正在检查互联网连接…"
+
+msgid "Connections"
+msgstr "连接"
+
+msgid "connections"
+msgstr "个连接"
+
+msgid "Could not read the connection table."
+msgstr "无法读取连接表。"
+
+msgid "Countries"
+msgstr "国家/地区"
+
+msgid "Country"
+msgstr "国家/地区"
+
+msgid "Country lookup runs in your browser; nothing is sent elsewhere."
+msgstr "国家/地区查询在您的浏览器中完成，不会向任何地方发送数据。"
+
+msgid "Internet light"
+msgstr "互联网指示灯"
+
+msgid "Map: Natural Earth"
+msgstr "地图：Natural Earth"
+
+msgid "No internet connections pass through this router at the moment. If this device is an access point behind another router, the main router handles internet traffic and this map stays mostly empty."
+msgstr "目前没有经过此路由器的互联网连接。如果此设备是另一台路由器后面的接入点，互联网流量由主路由器处理，此地图基本会保持空白。"
+
+msgid "No traffic to show yet."
+msgstr "暂无流量可显示。"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Show a green or red light in the header for whether the router can reach the internet. While LuCI is open it sends one ping to 1.1.1.1 (8.8.8.8 if that fails) every 30 seconds."
+msgstr "在顶栏显示绿灯或红灯，表示路由器能否访问互联网。LuCI 打开期间，每 30 秒向 1.1.1.1 发送一次 ping（失败时改用 8.8.8.8）。"
+
+msgid "The country database could not be loaded in this browser, so traffic is listed as Unknown."
+msgstr "无法在此浏览器中加载国家/地区数据库，因此流量显示为“未知”。"
+
+msgid "The router can reach the internet"
+msgstr "路由器可以访问互联网"
+
+msgid "The router cannot reach the internet"
+msgstr "路由器无法访问互联网"
+
+msgid "Traffic Map"
+msgstr "流量地图"
+
+msgid "Traffic accounting is switched off on this router, so only connection counts are shown. It is switched on when the Full edition is installed; a reboot may be needed."
+msgstr "此路由器未开启流量统计，因此只显示连接数。安装完整版时会开启它，可能需要重启。"
+
+msgid "Transferred"
+msgstr "已传输"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Where this router's internet traffic is going right now, by country. Figures refresh automatically while this page is open."
+msgstr "此路由器的互联网流量当前流向哪些国家/地区。页面打开期间数据会自动刷新。"
+
+msgid "World map"
+msgstr "世界地图"
