@@ -1,0 +1,4 @@
+
+config global 'global'
+	option enabled '1'
+	option schema_version '1'

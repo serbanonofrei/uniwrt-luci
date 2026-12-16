@@ -1,0 +1,13 @@
+{
+	"admin/uniwrt-networks": {
+		"title": "Networks",
+		"order": 7,
+		"action": {
+			"type": "view",
+			"path": "uniwrt-os/networks"
+		},
+		"depends": {
+			"acl": [ "luci-app-uniwrt-os" ]
+		}
+	}
+}

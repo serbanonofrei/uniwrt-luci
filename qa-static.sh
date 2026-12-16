@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 #
-# Static QA for luci-theme-uniwrt. Runs in CI (and locally) with no network
+# Static QA for UniWRT packages. Runs in CI (and locally) with no network
 # and no OpenWrt SDK. Fails fast on any regression.
 #
 set -uo pipefail
 
 PKG_DIR="luci-theme-uniwrt"
+OS_PKG_DIR="luci-app-uniwrt-os"
 fail=0
 note() { printf '  %s\n' "$*"; }
 ok()   { printf '\033[32mok\033[0m   %s\n' "$*"; }
@@ -17,7 +18,7 @@ echo "== JavaScript syntax (node --check) =="
 if [ -n "$NODE" ]; then
   while IFS= read -r f; do
     if "$NODE" --check "$f" 2>/tmp/nodeerr; then ok "$f"; else bad "$f"; cat /tmp/nodeerr; fi
-  done < <(find "$PKG_DIR" -name '*.js' | sort)
+  done < <(find "$PKG_DIR" "$OS_PKG_DIR" -name '*.js' | sort)
 else
   bad "node/nodejs not found"
 fi
@@ -28,11 +29,16 @@ if [ -n "$NODE" ] && "$NODE" tests/test-sidebar.js; then
 else
   bad "sidebar behaviour (see above)"
 fi
+if [ -n "$NODE" ] && "$NODE" tests/test-uniwrt-os-wifi-qr.js; then
+  ok "Wi-Fi QR payload encoding"
+else
+  bad "Wi-Fi QR payload encoding (see above)"
+fi
 
 echo "== JSON validity =="
 while IFS= read -r f; do
   if python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" 2>/tmp/jsonerr; then ok "$f"; else bad "$f"; cat /tmp/jsonerr; fi
-done < <(find "$PKG_DIR" -name '*.json' | sort)
+done < <(find "$PKG_DIR" "$OS_PKG_DIR" -name '*.json' | sort)
 
 echo "== Workflow YAML validity =="
 for f in .github/workflows/*.yml; do
@@ -53,7 +59,7 @@ for f in "$PKG_DIR"/ucode/template/themes/uniwrt/*.ut; do
 done
 
 echo "== CSS brace balance =="
-for f in "$PKG_DIR"/htdocs/luci-static/uniwrt/css/*.css; do
+for f in "$PKG_DIR"/htdocs/luci-static/uniwrt/css/*.css "$OS_PKG_DIR"/htdocs/luci-static/uniwrt-os/*.css; do
   o=$(grep -o '{' "$f" | wc -l); c=$(grep -o '}' "$f" | wc -l)
   if [ "$o" = "$c" ]; then ok "$(basename "$f")  ($o pairs)"; else bad "$(basename "$f")  {=$o }=$c"; fi
 done
@@ -96,6 +102,7 @@ for f in uniwrt-apply.sh scripts/make-standalone.sh "$PKG_DIR"/root/etc/uci-defa
 done
 
 if bash -n scripts/build-sdk.sh; then ok "scripts/build-sdk.sh"; else bad "scripts/build-sdk.sh"; fi
+if bash -n tests/test-uniwrt-os-package.sh; then ok "tests/test-uniwrt-os-package.sh"; else bad "tests/test-uniwrt-os-package.sh"; fi
 
 echo "== LuCI widget mechanics the theme must provide =="
 CSS="$PKG_DIR/htdocs/luci-static/uniwrt/css/cascade.css"
@@ -115,6 +122,111 @@ else ok "dropdown selection uses LuCI's [selected] attribute"; fi
 if grep -nE '<script[^>]+luci\.js' "$PKG_DIR"/ucode/template/themes/uniwrt/footer.ut >/tmp/ljs; then
   bad "footer loads luci.js again (luci-base's header already does):"; cat /tmp/ljs
 else ok "luci.js loaded once (by luci-base)"; fi
+
+echo "== UniWRT OS POC package coverage =="
+if python3 - "$OS_PKG_DIR" <<'PY'
+import json
+import pathlib
+import re
+import sys
+
+pkg = pathlib.Path(sys.argv[1])
+bad = 0
+
+required = [
+    pkg / "Makefile",
+    pkg / "root/etc/config/uniwrt_os",
+    pkg / "root/usr/share/luci/menu.d/luci-app-uniwrt-os.json",
+    pkg / "root/usr/share/rpcd/acl.d/luci-app-uniwrt-os.json",
+    pkg / "root/usr/share/rpcd/ucode/uniwrt_os",
+    pkg / "root/usr/share/ucode/uniwrt_os/compiler.uc",
+    pkg / "htdocs/luci-static/resources/view/uniwrt-os/networks.js",
+    pkg / "htdocs/luci-static/resources/uniwrt_os_wifiqr.js",
+    pkg / "htdocs/luci-static/uniwrt-os/style.css",
+    pathlib.Path("tests/test-uniwrt-os-compiler.uc"),
+    pathlib.Path("tests/test-uniwrt-os-package.sh"),
+    pathlib.Path("tests/test-uniwrt-os-wifi-qr.js"),
+]
+for path in required:
+    if not path.is_file():
+        print("  missing required POC file:", path)
+        bad = 1
+
+menu = json.load(open(pkg / "root/usr/share/luci/menu.d/luci-app-uniwrt-os.json"))
+for path, entry in menu.items():
+    action = entry.get("action", {})
+    if action.get("type") == "view":
+        view = pkg / "htdocs/luci-static/resources/view" / (action["path"] + ".js")
+        if not view.is_file():
+            print("  menu", path, "-> missing view", view)
+            bad = 1
+
+acl = json.load(open(pkg / "root/usr/share/rpcd/acl.d/luci-app-uniwrt-os.json"))["luci-app-uniwrt-os"]
+granted = set()
+for section in ("read", "write"):
+    for obj, methods in acl.get(section, {}).get("ubus", {}).items():
+        granted.update((obj, method) for method in methods)
+
+js = pkg / "htdocs/luci-static/resources/view/uniwrt-os/networks.js"
+js_source = js.read_text()
+for obj, method in re.findall(r"rpc\.declare\(\{\s*object:\s*'([^']+)',\s*method:\s*'([^']+)'", js_source):
+    if (obj, method) not in granted:
+        print("  networks.js calls ungranted ubus", obj + "." + method)
+        bad = 1
+
+backend = (pkg / "root/usr/share/rpcd/ucode/uniwrt_os").read_text()
+compiler = (pkg / "root/usr/share/ucode/uniwrt_os/compiler.uc").read_text()
+for method in ("get_state", "preview_network", "save_network", "delete_network", "confirm_apply", "rollback_apply"):
+    if re.search(r"(?m)^\s*" + re.escape(method) + r":\s*\{", backend) is None:
+        print("  missing backend method:", method)
+        bad = 1
+
+if js_source.count("'policy'") < 2:
+    print("  preview/save RPC declarations do not both accept a policy object")
+    bad = 1
+for field in ("internet", "router_access", "allow_to", "allow_from"):
+    if field not in js_source or field not in backend:
+        print("  missing network access policy field:", field)
+        bad = 1
+if ("hidden: !!hiddenCheck.checked" not in js_source or
+        "if (w.hidden)" not in js_source or
+        "hidden: s.hidden == '1'" not in backend or
+        "hidden: w.hidden" not in compiler):
+    print("  hidden-SSID setting is not wired through UI, state discovery and compiler")
+    bad = 1
+if ("Show entered passphrase" not in js_source or
+        "pskInput.type = pskShowCheck.checked ? 'text' : 'password'" not in js_source):
+    print("  passphrase visibility toggle is missing from the Wi-Fi editor")
+    bad = 1
+if ("Copy entered passphrase" not in js_source or
+        "pskCopyButton.disabled = !pskInput.value" not in js_source or
+        "navigator.clipboard.writeText(pskInput.value)" not in js_source or
+        "Clipboard access is unavailable" not in js_source):
+    print("  entered-passphrase clipboard control is missing or incomplete")
+    bad = 1
+if ("'require uqr'" not in js_source or
+        "'require uniwrt_os_wifiqr'" not in js_source or
+        "Show Wi-Fi QR code" not in js_source or
+        "+luci-lib-uqr" not in (pkg / "Makefile").read_text() or
+        "needsNewKey && !pskInput.value" not in js_source or
+        "saved keys are not exposed" not in js_source):
+    print("  Wi-Fi QR feature or its lightweight LuCI dependency is missing")
+    bad = 1
+
+sys.exit(bad)
+PY
+then ok "POC files, menu, backend methods and ACL coverage"; else bad "POC package coverage (see above)"; fi
+
+echo "== UniWRT OS compiler tests (ucode) =="
+if command -v ucode >/dev/null 2>&1; then
+  if ucode -L "$OS_PKG_DIR/root/usr/share/ucode" tests/test-uniwrt-os-compiler.uc; then
+    ok "swconfig and network-plan compiler fixtures"
+  else
+    bad "UniWRT OS compiler tests"
+  fi
+else
+  note "ucode not found; run tests/test-uniwrt-os-compiler.uc on an OpenWrt router"
+fi
 
 echo "== Views, ACL coverage and router load =="
 # every menu entry points at a view that ships, and every ubus call our views
