@@ -29,7 +29,8 @@ make defconfig
 for pkg in "${packages[@]}" "$langpkg"; do
     grep -Eq "^CONFIG_PACKAGE_${pkg}=[ym]$" .config
 done
-for pkg in "${packages[@]}" "$langpkg"; do
+# The language package is generated as a subpackage when its parent is built.
+for pkg in "${packages[@]}"; do
     make -j"$(nproc)" "package/$pkg/compile" V=s
 done
 for pkg in "${packages[@]}" "$langpkg"; do

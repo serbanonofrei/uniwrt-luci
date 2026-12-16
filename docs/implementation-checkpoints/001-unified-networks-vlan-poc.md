@@ -337,10 +337,11 @@ The UI shows management-impact warnings and a pending confirmation state.
   the payload test and validates its shell syntax. The package is not included
   in the theme's standalone archive. Shell syntax, workflow YAML, and the
   payload check against synthetic `.ipk`/`.apk` archive layouts passed locally.
-  The actual SDK builds still require GitHub Actions; Docker and the SDK are
-  unavailable in this workstation environment. A pull request for the feature
-  branch is needed to trigger the SDK workflow; no Actions run exists for this
-  package-workflow change yet.
+  The first PR run passed static QA but found that the SDK script attempted to
+  compile `luci-i18n-uniwrt-zh-cn` as a standalone target. That language package
+  is generated while compiling its parent theme; the script now compiles only
+  the package targets and still collects the generated language asset. SDK
+  reruns are pending. Docker and the SDK are unavailable in this workstation.
 - Read-only WAN/DNS checks found the physical `wan` interface down and the
   wireless `wwan` uplink active on `phy0-sta0` (`10.117.123.92`). The router
   resolved `openwrt.org`, pinged `1.1.1.1`, and fetched the HTTP page. A wired
@@ -355,9 +356,9 @@ The UI shows management-impact warnings and a pending confirmation state.
 
 Next validation steps:
 
-1. Open a PR for the feature branch, then verify all three SDK builds and the
-   packaged DHCPv4 helper in GitHub Actions. Local static QA has passed; router
-   `ucode` fixtures have passed previously.
+1. Verify the rerun of all three SDK builds and the packaged DHCPv4 helper in
+   GitHub Actions. Local and PR static QA have passed; router `ucode` fixtures
+   have passed previously.
 2. Validate tagged trunking or additional `switch0` port mappings only when a
    VLAN-aware test client/switch is available.
 3. Test Guest-client Internet and cross-zone policy behavior when a Guest
@@ -374,11 +375,12 @@ create/supplied-key persistence passed. The temporary SSID/VLAN was removed,
 and IoT remains intact. Untagged access assignment on Port 1 also passed and
 was rolled back; tagged trunking remains untested. The SDK/release workflow now
 builds the POC app as a separate package asset and checks the packaged DHCPv4
-helper; actual SDK builds remain to be confirmed in CI. LAN-to-uplink forwarding
-and DNS are verified over the active wireless uplink; physical WAN and Guest
-traffic remain open. Next, validate the SDK builds and continue Guest/cross-zone
-tests. Do not begin DSA support or off-router control until those `swconfig`
-cases pass.
+helper. PR static QA passed; initial SDK builds exposed and prompted a fix for
+the generated language-package target, and the rerun is pending. LAN-to-uplink
+forwarding and DNS are verified over the active wireless uplink; physical WAN
+and Guest traffic remain open. Next, validate SDK builds and continue
+Guest/cross-zone tests. Do not begin DSA support or off-router control until
+those `swconfig` cases pass.
 
 ## Documentation updates
 
