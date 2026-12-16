@@ -347,7 +347,11 @@ The UI shows management-impact warnings and a pending confirmation state.
   unavailable in this workstation. After the sync, shell syntax, workflow YAML,
   package JSON, and whitespace checks passed locally. The complete static QA
   script could not run because Git Bash cannot locate Node or `python3`; rerun
-  those checks in CI.
+  those checks in CI. The latest CI run passed the 23.05 and 24.10 SDK jobs, but
+  the 25.12 build exposed that OpenWrt APK packages need the SDK's `apk extract`
+  command for payload validation; the package itself compiled, but no 25.12
+  artifact was uploaded. The payload checker now uses that host tool, and the
+  25.12 SDK job must be rerun before installing on a SNAPSHOT router.
 - Read-only WAN/DNS checks found the physical `wan` interface down and the
   wireless `wwan` uplink active on `phy0-sta0` (`10.117.123.92`). The router
   resolved `openwrt.org`, pinged `1.1.1.1`, and fetched the HTTP page. A wired

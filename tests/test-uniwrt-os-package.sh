@@ -8,22 +8,33 @@ trap 'rm -rf "$work"' EXIT
 archive="$work/archive"
 root="$work/root"
 mkdir -p "$archive" "$root"
+payload_extracted=0
 
 if tar -tf "$package" >/dev/null 2>&1; then
     tar -xf "$package" -C "$archive"
 elif ar t "$package" >/dev/null 2>&1; then
     (cd "$archive" && ar x "$package")
+elif [[ "$package" == *.apk ]]; then
+    apk_bin="${APK_BIN:-$(command -v apk || true)}"
+    if [ -z "$apk_bin" ] || [ ! -x "$apk_bin" ]; then
+        echo "error: OpenWrt apk tool is required to inspect $package" >&2
+        exit 1
+    fi
+    "$apk_bin" extract --destination "$root" "$package"
+    payload_extracted=1
 else
     echo "error: unsupported package archive: $package" >&2
     exit 1
 fi
 
-if [ -f "$archive/data.tar.gz" ]; then
-    tar -xzf "$archive/data.tar.gz" -C "$root"
-elif [ -f "$archive/data.tar" ]; then
-    tar -xf "$archive/data.tar" -C "$root"
-else
-    cp -R "$archive/." "$root/"
+if [ "$payload_extracted" -eq 0 ]; then
+    if [ -f "$archive/data.tar.gz" ]; then
+        tar -xzf "$archive/data.tar.gz" -C "$root"
+    elif [ -f "$archive/data.tar" ]; then
+        tar -xf "$archive/data.tar" -C "$root"
+    else
+        cp -R "$archive/." "$root/"
+    fi
 fi
 
 for path in \

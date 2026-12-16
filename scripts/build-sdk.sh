@@ -56,6 +56,11 @@ for pkg in "${packages[@]}" "${langpkgs[@]}"; do
     fi
     cp "${files[0]}" "/out/$asset"
     if [[ " ${extra_packages[*]} " == *" $pkg "* ]]; then
-        bash /feed/tests/test-uniwrt-os-package.sh "/out/$asset"
+        if [[ "$EXT" == apk ]]; then
+            APK_BIN="$PWD/staging_dir/host/bin/apk" \
+                bash /feed/tests/test-uniwrt-os-package.sh "/out/$asset"
+        else
+            bash /feed/tests/test-uniwrt-os-package.sh "/out/$asset"
+        fi
     fi
 done
