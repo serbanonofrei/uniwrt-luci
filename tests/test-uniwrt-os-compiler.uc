@@ -55,7 +55,8 @@ const state = {
 			mode: 'ap',
 			ssid: 'IoT',
 			encryption: 'psk2',
-			isolate: true
+			isolate: true,
+			hidden: false
 		}
 	]
 };
@@ -93,7 +94,8 @@ function guest_params() {
 			device: 'radio0',
 			ssid: 'Guest WiFi',
 			key: 'testpass123',
-			isolate: true
+			isolate: true,
+			hidden: false
 		},
 		policy: {
 			internet: true,
@@ -120,7 +122,8 @@ function iot_edit_params() {
 			device: 'radio0',
 			ssid: 'IoT',
 			key: '',
-			isolate: true
+			isolate: true,
+			hidden: false
 		},
 		policy: {
 			internet: true,
@@ -147,7 +150,8 @@ expect('Guest plan carries tagged port and DHCP/DNS-only policy',
 	has_value(guest.uci_commands, "uci add firewall forwarding: guest_wifi -> WAN") &&
 	has_value(guest.uci_commands, 'uci add firewall router rules: DHCP+DNS'));
 expect('Guest plan keeps Wi-Fi isolation and WPA2',
-	guest.wifi.isolate == '1' && guest.wifi.encryption == 'psk2');
+	guest.wifi.isolate == '1' && guest.wifi.encryption == 'psk2' &&
+	guest.wifi.hidden == '0');
 let guest_dhcp_updates = compiler.dhcp_config_options(guest);
 expect('enabled DHCP explicitly enables the IPv4 DHCP server',
 	guest_dhcp_updates.interface == guest.id && guest_dhcp_updates.dhcpv4 == 'server' &&
@@ -164,7 +168,16 @@ expect('disabled DHCP disables IPv4 serving and ignores the interface',
 
 let guest_wifi_updates = compiler.wifi_config_options(guest);
 expect('new Wi-Fi passphrase is included in UCI updates',
-	guest_wifi_updates.encryption == 'psk2' && guest_wifi_updates.key == 'testpass123');
+	guest_wifi_updates.encryption == 'psk2' && guest_wifi_updates.key == 'testpass123' &&
+	guest_wifi_updates.hidden == '0');
+
+let hidden_wifi_params = guest_params();
+hidden_wifi_params.wifi.hidden = true;
+let hidden_wifi = compiler.compile_plan(hidden_wifi_params, state);
+let hidden_wifi_updates = compiler.wifi_config_options(hidden_wifi);
+expect('hidden SSID is included in generated wireless options',
+	hidden_wifi.valid && hidden_wifi.wifi.hidden == '1' &&
+	hidden_wifi_updates.hidden == '1');
 
 let open_wifi_params = guest_params();
 open_wifi_params.wifi.key = '';
@@ -179,6 +192,15 @@ expect('blank passphrase on edit preserves existing WPA2 security and key',
 	edit_wifi.valid && edit_wifi.wifi.encryption == 'psk2' &&
 	edit_wifi.wifi.preserve_key && !('key' in edit_wifi_updates) &&
 	has_value(edit_wifi.uci_commands, 'uci keep wireless.wifinet_iot.key (existing passphrase unchanged)'));
+
+state.ssids[1].hidden = true;
+let hidden_edit_params = iot_edit_params();
+hidden_edit_params.wifi.hidden = true;
+let hidden_edit = compiler.compile_plan(hidden_edit_params, state);
+expect('hidden SSID setting can be retained during edit',
+	hidden_edit.valid && hidden_edit.wifi.hidden == '1' &&
+	compiler.wifi_config_options(hidden_edit).hidden == '1');
+state.ssids[1].hidden = false;
 
 state.ssids[1].encryption = 'none';
 let open_edit = compiler.compile_plan(iot_edit_params(), state);

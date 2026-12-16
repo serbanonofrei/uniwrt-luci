@@ -9,7 +9,7 @@ the POC compiler and fixtures; the authorized source deployment and live DHCP
 fix were verified with an Android client. Directional LAN/IoT checks confirmed
 LAN-to-IoT forwarding and recorded an IoT-to-LAN connection refusal.
 
-**Date:** 2026-12-15
+**Date:** 2026-12-16
 
 **Branch:** `feat/uniwrt-os-networks`
 
@@ -59,6 +59,9 @@ without requiring users to edit raw UCI directly.
 - Generates `network`, `dhcp`, `firewall`, and optional `wireless` UCI changes.
 - Supports switching physical ports between off, tagged, and untagged modes.
 - Supports assigning an optional Wi-Fi AP SSID to the network.
+- Supports hiding an SSID from normal scan lists; the UI states this is not a
+  security feature, edit mode preserves the configured hidden state, and the
+  networks list shows a Hidden SSID badge.
 - Applies four isolation presets:
   Trusted, Guest, IoT, and Isolated/Lab.
 - Edit mode exposes a per-network access policy: Internet, router service
@@ -99,9 +102,10 @@ without requiring users to edit raw UCI directly.
 
 - DSA/bridge-vlan compiler support.
 - Automated router deployment from this workspace.
-- Package build/release integration for `luci-app-uniwrt-os`.
-- On-router verification that creating a Wi-Fi SSID or supplying/replacing a
-  passphrase persists through UCI commit and wireless reload.
+- Actual SDK build/release verification for `luci-app-uniwrt-os`; CI has not
+  run against the local workflow changes yet.
+- Hardware UI/apply verification of the hidden-SSID toggle and replacing the
+  key on an existing secured SSID.
 - Future phases: traffic rules, client management, VPN panel, DPI, and controller mode.
 
 ## Safety model
@@ -140,6 +144,8 @@ The UI shows management-impact warnings and a pending confirmation state.
   been verified through an on-router save/reload. The create path with a
   supplied key has also been verified through save/reload; replacing the key
   on an existing secured SSID has not been hardware-tested.
+- The new hidden-SSID UI setting and compiler path pass router-runtime fixtures,
+  but have not yet been applied or visually checked on hardware.
 - The LAN-to-IoT forwarding rule and IoT-to-LAN rejection have been exercised
   with live clients. Other preset semantics and cross-zone combinations still
   need broader testing.
@@ -167,8 +173,11 @@ The UI shows management-impact warnings and a pending confirmation state.
   and RPC/ACL declarations.
 - The equivalent local Python checks passed: both JSON files parse, all six UI RPC
   calls are ACL-granted, all six backend methods exist, and the menu view exists.
-- The repository's `qa-static.sh` and JavaScript syntax checks were not run because
-  Bash and Node.js are unavailable in this workspace.
+- The full `qa-static.sh` suite passed using Git Bash, the installed Python
+  runtime, and a temporary Node.js 22.17.1 runtime whose archive checksum was
+  verified against the official Node.js checksum list. This covered JavaScript
+  syntax, sidebar behavior, JSON/YAML, package/ACL/menu coverage, and existing
+  theme regression checks. The temporary Node.js files were removed afterward.
 - Seventeen compiler fixture checks passed using the router's `ucode` runtime.
   The current compiler module and test script were staged under a temporary
   module path only; the tests did not modify UCI.
@@ -288,6 +297,12 @@ The UI shows management-impact warnings and a pending confirmation state.
   checks found no test interface, SSID, or VLAN 30, no pending confirmation or
   UCI changes, and IoT VLAN 20 remained up with its AP active and one client.
   No client traffic, DHCP, or Internet test was run on the temporary SSID.
+- The Networks Wi-Fi editor now exposes the OpenWrt `hidden` option, defaults
+  it off for new SSIDs, and retains the discovered state when editing. Compiler
+  fixtures cover visible and hidden SSID plans. All 21 compiler fixtures passed
+  on the router's `ucode` runtime using temporary source files; those files
+  were removed, and no router UCI changes or service reloads occurred. The new
+  UI toggle has not yet been applied or visually checked on hardware.
 - With explicit authorization, temporarily assigned the active `switch0`
   Port 1 untagged to Guest VLAN 30 (`192.168.30.1/24`) while keeping CPU port 6
   tagged. The wired Windows client obtained a DHCP lease on VLAN 30, confirming
@@ -296,19 +311,40 @@ The UI shows management-impact warnings and a pending confirmation state.
   renewed back on LAN, and final checks found no `porttest` interface, VLAN 30,
   pending confirmation, or UCI changes; IoT remained up. Internet and
   cross-zone traffic from the temporary wired Guest client were not tested.
+- The SDK/release workflow now includes `luci-app-uniwrt-os` as a separate,
+  release-specific package asset for OpenWrt 23.05, 24.10, and 25.12. A package
+  payload check verifies the installed UI/backend/config files and the
+  DHCPv4-server helper before the app asset is accepted. Static QA now requires
+  the payload test and validates its shell syntax. The package is not included
+  in the theme's standalone archive. Shell syntax, workflow YAML, and the
+  payload check against synthetic `.ipk`/`.apk` archive layouts passed locally.
+  The actual SDK builds still require GitHub Actions; Docker and the SDK are
+  unavailable in this workstation environment. A pull request for the feature
+  branch is needed to trigger the SDK workflow; no Actions run exists for this
+  package-workflow change yet.
+- Read-only WAN/DNS checks found the physical `wan` interface down and the
+  wireless `wwan` uplink active on `phy0-sta0` (`10.117.123.92`). The router
+  resolved `openwrt.org`, pinged `1.1.1.1`, and fetched the HTTP page. A wired
+  LAN client resolved `openwrt.org` via `192.168.1.1`; its HTTPS request
+  returned HTTP 200 from source `192.168.1.140`. During a separate wired HTTP
+  GET, the fw4 `accept_to_wan` counter increased by one packet / 52 bytes,
+  confirming LAN-to-uplink forwarding through the WAN zone. The router's own
+  HTTPS `wget` timed out/reset, so router-originated HTTPS was not validated.
+  No UCI changes or pending confirmation existed.
 
 ## Exact resume point
 
 Next validation steps:
 
-1. Ensure future package builds/deployments include the tested DHCPv4 option
-   helper; package/release integration is not yet implemented.
-2. Run `qa-static.sh` and JavaScript syntax checks once Bash and Node.js are
-   available; the POC package/ACL/menu Python checks already pass.
-3. Validate tagged trunking or additional `switch0` port mappings only when a
+1. Open a PR for the feature branch, then verify all three SDK builds and the
+   packaged DHCPv4 helper in GitHub Actions. Local static QA has passed; router
+   `ucode` fixtures have passed previously.
+2. Validate tagged trunking or additional `switch0` port mappings only when a
    VLAN-aware test client/switch is available.
-4. Continue remaining WAN and cross-zone/preset traffic tests.
-5. Update this checkpoint after each implementation change.
+3. Test Guest-client Internet and cross-zone policy behavior when a Guest
+   client path is available; test physical WAN separately when link is up.
+4. Update this checkpoint after each implementation change or meaningful
+   validation milestone.
 
 ## Next intended milestone
 
@@ -317,9 +353,13 @@ DHCP, Internet access, router-management blocking, directional LAN/IoT
 forwarding checks, blank-passphrase Wi-Fi edit persistence, and secured-SSID
 create/supplied-key persistence passed. The temporary SSID/VLAN was removed,
 and IoT remains intact. Untagged access assignment on Port 1 also passed and
-was rolled back; tagged trunking remains untested. Next, continue the remaining
-WAN and cross-zone/preset traffic tests. Do not begin DSA support or off-router
-control until those `swconfig` cases pass.
+was rolled back; tagged trunking remains untested. The SDK/release workflow now
+builds the POC app as a separate package asset and checks the packaged DHCPv4
+helper; actual SDK builds remain to be confirmed in CI. LAN-to-uplink forwarding
+and DNS are verified over the active wireless uplink; physical WAN and Guest
+traffic remain open. Next, validate the SDK builds and continue Guest/cross-zone
+tests. Do not begin DSA support or off-router control until those `swconfig`
+cases pass.
 
 ## Documentation updates
 

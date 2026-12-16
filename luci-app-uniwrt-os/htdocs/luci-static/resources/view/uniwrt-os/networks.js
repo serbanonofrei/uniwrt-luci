@@ -193,7 +193,8 @@ return view.extend({
 				device: (st.radios && st.radios[0]) ? st.radios[0].name : 'radio0',
 				ssid: '',
 				key: '',
-				isolate: false
+				isolate: false,
+				hidden: false
 			}
 		};
 
@@ -209,7 +210,8 @@ return view.extend({
 				device: w0.device,
 				ssid: w0.ssid,
 				key: '',
-				isolate: !!w0.isolate
+				isolate: !!w0.isolate,
+				hidden: !!w0.hidden
 			};
 		}
 
@@ -234,6 +236,7 @@ return view.extend({
 		var ssidInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': initial.wifi.ssid, 'placeholder': 'e.g. Home-IoT' });
 		var pskInput = E('input', { 'type': 'password', 'class': 'cbi-input-text', 'value': '', 'placeholder': isEdit && initial.wifi.section ? _('Leave blank to keep current security; enter 8+ chars to change') : _('8–63 chars (leave blank for open)') });
 		var isoCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.isolate ? '' : null });
+		var hiddenCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.hidden ? '' : null });
 
 		nameInput.addEventListener('input', function() {
 			if (!isEdit && !ssidInput.dataset.touched && nameInput.value.trim()) {
@@ -397,7 +400,8 @@ return view.extend({
 					device: initial.wifi.device,
 					ssid: ssidInput.value.trim(),
 					key: pskInput.value,
-					isolate: !!isoCheck.checked
+					isolate: !!isoCheck.checked,
+					hidden: !!hiddenCheck.checked
 				}
 			};
 		}
@@ -475,6 +479,14 @@ return view.extend({
 			E('div', { 'class': 'uos-field', 'style': 'justify-content:center' }, [
 				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [
 					isoCheck, _('Isolate Wi-Fi clients from each other')
+				])
+			]),
+			E('div', { 'class': 'uos-field', 'style': 'justify-content:center' }, [
+				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [
+					hiddenCheck, _('Hide SSID from scan lists')
+				]),
+				E('small', {}, [
+					_('This hides the network name from normal scans; it is not a security feature.')
 				])
 			])
 		]);
@@ -788,6 +800,8 @@ return view.extend({
 				portTags.push(E('span', { 'class': 'uos-pill accent' }, [
 					'Wi-Fi: ' + w.ssid + (w.disabled ? ' (off)' : '')
 				]));
+				if (w.hidden)
+					portTags.push(E('span', { 'class': 'uos-pill' }, [ _('Hidden SSID') ]));
 			});
 			if (!portTags.length)
 				portTags.push(E('span', { 'class': 'uos-pill' }, [ net.device || '—' ]));

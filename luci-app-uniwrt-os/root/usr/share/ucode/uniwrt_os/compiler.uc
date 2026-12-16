@@ -92,6 +92,7 @@ export function wifi_config_options(plan) {
 		ssid: w.ssid,
 		encryption: w.encryption,
 		isolate: w.isolate,
+		hidden: w.hidden,
 		disabled: '0'
 	};
 	if (!w.preserve_key)
@@ -276,7 +277,8 @@ export function compile_plan(params, state) {
 			encryption: preserve_key ? (existing_wifi.encryption ?? 'none') : (length(psk) > 0 ? 'psk2' : 'none'),
 			key: psk,
 			preserve_key: preserve_key,
-			isolate: (params.wifi.isolate == true || preset == 'guest') ? '1' : '0'
+			isolate: (params.wifi.isolate == true || preset == 'guest') ? '1' : '0',
+			hidden: params.wifi.hidden == true ? '1' : '0'
 		};
 	}
 

@@ -217,6 +217,7 @@ function collect_state() {
 				ssid: s.ssid ?? '',
 				encryption: s.encryption ?? 'none',
 				isolate: s.isolate == '1',
+				hidden: s.hidden == '1',
 				disabled: s.disabled == '1'
 			});
 		}

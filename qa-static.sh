@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Static QA for luci-theme-uniwrt. Runs in CI (and locally) with no network
+# Static QA for UniWRT packages. Runs in CI (and locally) with no network
 # and no OpenWrt SDK. Fails fast on any regression.
 #
 set -uo pipefail
@@ -97,6 +97,7 @@ for f in uniwrt-apply.sh scripts/make-standalone.sh "$PKG_DIR"/root/etc/uci-defa
 done
 
 if bash -n scripts/build-sdk.sh; then ok "scripts/build-sdk.sh"; else bad "scripts/build-sdk.sh"; fi
+if bash -n tests/test-uniwrt-os-package.sh; then ok "tests/test-uniwrt-os-package.sh"; else bad "tests/test-uniwrt-os-package.sh"; fi
 
 echo "== LuCI widget mechanics the theme must provide =="
 CSS="$PKG_DIR/htdocs/luci-static/uniwrt/css/cascade.css"
@@ -137,6 +138,7 @@ required = [
     pkg / "htdocs/luci-static/resources/view/uniwrt-os/networks.js",
     pkg / "htdocs/luci-static/uniwrt-os/style.css",
     pathlib.Path("tests/test-uniwrt-os-compiler.uc"),
+    pathlib.Path("tests/test-uniwrt-os-package.sh"),
 ]
 for path in required:
     if not path.is_file():
@@ -166,6 +168,7 @@ for obj, method in re.findall(r"rpc\.declare\(\{\s*object:\s*'([^']+)',\s*method
         bad = 1
 
 backend = (pkg / "root/usr/share/rpcd/ucode/uniwrt_os").read_text()
+compiler = (pkg / "root/usr/share/ucode/uniwrt_os/compiler.uc").read_text()
 for method in ("get_state", "preview_network", "save_network", "delete_network", "confirm_apply", "rollback_apply"):
     if re.search(r"(?m)^\s*" + re.escape(method) + r":\s*\{", backend) is None:
         print("  missing backend method:", method)
@@ -178,6 +181,12 @@ for field in ("internet", "router_access", "allow_to", "allow_from"):
     if field not in js_source or field not in backend:
         print("  missing network access policy field:", field)
         bad = 1
+if ("hidden: !!hiddenCheck.checked" not in js_source or
+        "if (w.hidden)" not in js_source or
+        "hidden: s.hidden == '1'" not in backend or
+        "hidden: w.hidden" not in compiler):
+    print("  hidden-SSID setting is not wired through UI, state discovery and compiler")
+    bad = 1
 
 sys.exit(bad)
 PY
