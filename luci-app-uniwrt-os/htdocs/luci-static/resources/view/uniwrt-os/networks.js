@@ -236,11 +236,30 @@ return view.extend({
 		var ssidInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': initial.wifi.ssid, 'placeholder': 'e.g. Home-IoT' });
 		var pskInput = E('input', { 'type': 'password', 'class': 'cbi-input-text', 'value': '', 'placeholder': isEdit && initial.wifi.section ? _('Leave blank to keep current security; enter 8+ chars to change') : _('8–63 chars (leave blank for open)') });
 		var pskShowCheck = E('input', { 'type': 'checkbox' });
+		var pskCopyButton = E('button', { 'type': 'button', 'class': 'cbi-button', 'disabled': true }, [ _('Copy entered passphrase') ]);
 		var isoCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.isolate ? '' : null });
 		var hiddenCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.hidden ? '' : null });
 
+		pskInput.addEventListener('input', function() {
+			pskCopyButton.disabled = !pskInput.value;
+		});
 		pskShowCheck.addEventListener('change', function() {
 			pskInput.type = pskShowCheck.checked ? 'text' : 'password';
+		});
+		pskCopyButton.addEventListener('click', function() {
+			if (!pskInput.value)
+				return;
+
+			if (!navigator.clipboard || !navigator.clipboard.writeText) {
+				ui.addNotification(null, E('p', {}, [ _('Clipboard access is unavailable; copy the passphrase manually.') ]), 'error');
+				return;
+			}
+
+			navigator.clipboard.writeText(pskInput.value).then(function() {
+				ui.addNotification(null, E('p', {}, [ _('Entered passphrase copied to clipboard.') ]), 'info');
+			}).catch(function() {
+				ui.addNotification(null, E('p', {}, [ _('Could not copy the entered passphrase; copy it manually.') ]), 'error');
+			});
 		});
 
 		nameInput.addEventListener('input', function() {
@@ -482,7 +501,8 @@ return view.extend({
 				pskInput,
 				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [
 					pskShowCheck, _('Show entered passphrase')
-				])
+				]),
+				pskCopyButton
 			]),
 			E('div', { 'class': 'uos-field', 'style': 'justify-content:center' }, [
 				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [

@@ -191,6 +191,12 @@ if ("Show entered passphrase" not in js_source or
         "pskInput.type = pskShowCheck.checked ? 'text' : 'password'" not in js_source):
     print("  passphrase visibility toggle is missing from the Wi-Fi editor")
     bad = 1
+if ("Copy entered passphrase" not in js_source or
+        "pskCopyButton.disabled = !pskInput.value" not in js_source or
+        "navigator.clipboard.writeText(pskInput.value)" not in js_source or
+        "Clipboard access is unavailable" not in js_source):
+    print("  entered-passphrase clipboard control is missing or incomplete")
+    bad = 1
 
 sys.exit(bad)
 PY
