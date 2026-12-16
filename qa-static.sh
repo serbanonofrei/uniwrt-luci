@@ -187,6 +187,10 @@ if ("hidden: !!hiddenCheck.checked" not in js_source or
         "hidden: w.hidden" not in compiler):
     print("  hidden-SSID setting is not wired through UI, state discovery and compiler")
     bad = 1
+if ("Show entered passphrase" not in js_source or
+        "pskInput.type = pskShowCheck.checked ? 'text' : 'password'" not in js_source):
+    print("  passphrase visibility toggle is missing from the Wi-Fi editor")
+    bad = 1
 
 sys.exit(bad)
 PY

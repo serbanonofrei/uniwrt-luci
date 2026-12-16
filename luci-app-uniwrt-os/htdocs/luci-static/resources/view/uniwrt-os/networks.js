@@ -235,8 +235,13 @@ return view.extend({
 		var wifiCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.enabled ? '' : null });
 		var ssidInput = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'value': initial.wifi.ssid, 'placeholder': 'e.g. Home-IoT' });
 		var pskInput = E('input', { 'type': 'password', 'class': 'cbi-input-text', 'value': '', 'placeholder': isEdit && initial.wifi.section ? _('Leave blank to keep current security; enter 8+ chars to change') : _('8–63 chars (leave blank for open)') });
+		var pskShowCheck = E('input', { 'type': 'checkbox' });
 		var isoCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.isolate ? '' : null });
 		var hiddenCheck = E('input', { 'type': 'checkbox', 'checked': initial.wifi.hidden ? '' : null });
+
+		pskShowCheck.addEventListener('change', function() {
+			pskInput.type = pskShowCheck.checked ? 'text' : 'password';
+		});
 
 		nameInput.addEventListener('input', function() {
 			if (!isEdit && !ssidInput.dataset.touched && nameInput.value.trim()) {
@@ -474,7 +479,10 @@ return view.extend({
 			]),
 			E('div', { 'class': 'uos-field' }, [
 				E('label', {}, [ _('Passphrase (WPA2)') ]),
-				pskInput
+				pskInput,
+				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [
+					pskShowCheck, _('Show entered passphrase')
+				])
 			]),
 			E('div', { 'class': 'uos-field', 'style': 'justify-content:center' }, [
 				E('label', { 'style': 'display:flex;align-items:center;gap:8px;cursor:pointer' }, [

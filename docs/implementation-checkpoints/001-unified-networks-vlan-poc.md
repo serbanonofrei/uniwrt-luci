@@ -62,6 +62,8 @@ without requiring users to edit raw UCI directly.
 - Supports hiding an SSID from normal scan lists; the UI states this is not a
   security feature, edit mode preserves the configured hidden state, and the
   networks list shows a Hidden SSID badge.
+- Lets users reveal a passphrase they have entered in the Wi-Fi editor; stored
+  passphrases remain undisclosed by state discovery.
 - Applies four isolation presets:
   Trusted, Guest, IoT, and Isolated/Lab.
 - Edit mode exposes a per-network access policy: Internet, router service
@@ -106,6 +108,7 @@ without requiring users to edit raw UCI directly.
   run against the local workflow changes yet.
 - Hardware UI/apply verification of the hidden-SSID toggle and replacing the
   key on an existing secured SSID.
+- Wi-Fi QR display and clipboard copying of a configured SSID's credentials.
 - Future phases: traffic rules, client management, VPN panel, DPI, and controller mode.
 
 ## Safety model
@@ -145,7 +148,10 @@ The UI shows management-impact warnings and a pending confirmation state.
   supplied key has also been verified through save/reload; replacing the key
   on an existing secured SSID has not been hardware-tested.
 - The new hidden-SSID UI setting and compiler path pass router-runtime fixtures,
-  but have not yet been applied or visually checked on hardware.
+  but have not yet been applied or visually checked on hardware. The passphrase
+  visibility control also has not yet been visually checked.
+- The passphrase visibility toggle affects only the typed editor value; it does
+  not retrieve or reveal a stored wireless key.
 - The LAN-to-IoT forwarding rule and IoT-to-LAN rejection have been exercised
   with live clients. Other preset semantics and cross-zone combinations still
   need broader testing.
@@ -177,7 +183,8 @@ The UI shows management-impact warnings and a pending confirmation state.
   runtime, and a temporary Node.js 22.17.1 runtime whose archive checksum was
   verified against the official Node.js checksum list. This covered JavaScript
   syntax, sidebar behavior, JSON/YAML, package/ACL/menu coverage, and existing
-  theme regression checks. The temporary Node.js files were removed afterward.
+  theme regression checks. It was rerun after adding the passphrase visibility
+  control and passed again. The temporary Node.js files were removed afterward.
 - Seventeen compiler fixture checks passed using the router's `ucode` runtime.
   The current compiler module and test script were staged under a temporary
   module path only; the tests did not modify UCI.
