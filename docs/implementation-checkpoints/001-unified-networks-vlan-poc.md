@@ -354,10 +354,14 @@ The UI shows management-impact warnings and a pending confirmation state.
   `--allow-untrusted` to extraction only, and a focused mock-APK test checks
   this argument and required payload files. This does not bypass signature
   checks during package installation. The mock extraction test and shell
-  syntax checks pass locally; CI for the updated verifier is pending. The
-  router reports OpenWrt SNAPSHOT / LuCI master, so the release 25.12 artifact
-  is not assumed compatible. Identify the router's exact OpenWrt revision and
-  build/test against its matching SDK and feeds before installing.
+  syntax checks pass locally. CI on the latest commit passes static QA and all
+  three SDK package builds, including the 25.12 APK extraction. Its follow-up
+  install test failed because the test setup fetched apk-tools from a stale
+  GitHub mirror rather than OpenWrt's pinned Alpine GitLab source; that fetch
+  URL is corrected and the integration rerun is pending. The router reports
+  OpenWrt SNAPSHOT at revision `c59fd6191a` and LuCI master at `688b22f`. The
+  25.12 release artifact is not assumed compatible; establish matching SDK/feed
+  compatibility before installing.
 - Read-only WAN/DNS checks found the physical `wan` interface down and the
   wireless `wwan` uplink active on `phy0-sta0` (`10.117.123.92`). The router
   resolved `openwrt.org`, pinged `1.1.1.1`, and fetched the HTTP page. A wired
@@ -372,12 +376,12 @@ The UI shows management-impact warnings and a pending confirmation state.
 
 Next validation steps:
 
-1. Verify the new CI run: static QA, all SDK builds, and the APK payload
-   extraction check. The previous run passed 23.05/24.10 and failed 25.12 at
-   signature verification during payload inspection.
-2. Determine the router's exact OpenWrt SNAPSHOT revision/feed state and
-   produce a compatible SDK build before installation. Do not install the
-   stable 25.12 artifact onto SNAPSHOT by assumption.
+1. Verify the CI rerun, especially the standalone install tests using the
+   correct pinned apk-tools source. Static QA and all three SDK package builds,
+   including APK payload extraction, passed on the previous run.
+2. Confirm package/dependency compatibility with the router's OpenWrt
+   `c59fd6191a` and LuCI `688b22f` revisions. Do not install the stable 25.12
+   artifact onto SNAPSHOT by assumption.
 3. Validate tagged trunking or additional `switch0` port mappings only when a
    VLAN-aware test client/switch is available.
 4. Test Guest-client Internet and cross-zone policy behavior when a Guest
