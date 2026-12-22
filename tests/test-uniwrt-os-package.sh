@@ -20,7 +20,7 @@ elif [[ "$package" == *.apk ]]; then
         echo "error: OpenWrt apk tool is required to inspect $package" >&2
         exit 1
     fi
-    "$apk_bin" extract --destination "$root" "$package"
+    "$apk_bin" --allow-untrusted extract --destination "$root" "$package"
     payload_extracted=1
 else
     echo "error: unsupported package archive: $package" >&2

@@ -103,6 +103,7 @@ done
 
 if bash -n scripts/build-sdk.sh; then ok "scripts/build-sdk.sh"; else bad "scripts/build-sdk.sh"; fi
 if bash -n tests/test-uniwrt-os-package.sh; then ok "tests/test-uniwrt-os-package.sh"; else bad "tests/test-uniwrt-os-package.sh"; fi
+if bash -n tests/test-uniwrt-os-package-apk.sh; then ok "tests/test-uniwrt-os-package-apk.sh"; else bad "tests/test-uniwrt-os-package-apk.sh"; fi
 
 echo "== LuCI widget mechanics the theme must provide =="
 CSS="$PKG_DIR/htdocs/luci-static/uniwrt/css/cascade.css"
@@ -145,6 +146,7 @@ required = [
     pkg / "htdocs/luci-static/uniwrt-os/style.css",
     pathlib.Path("tests/test-uniwrt-os-compiler.uc"),
     pathlib.Path("tests/test-uniwrt-os-package.sh"),
+    pathlib.Path("tests/test-uniwrt-os-package-apk.sh"),
     pathlib.Path("tests/test-uniwrt-os-wifi-qr.js"),
 ]
 for path in required:
@@ -216,6 +218,13 @@ if ("'require uqr'" not in js_source or
 sys.exit(bad)
 PY
 then ok "POC files, menu, backend methods and ACL coverage"; else bad "POC package coverage (see above)"; fi
+
+echo "== UniWRT OS APK payload extraction =="
+if bash tests/test-uniwrt-os-package-apk.sh; then
+  ok "APK payload checker allows unsigned build artifacts and validates contents"
+else
+  bad "APK payload checker"
+fi
 
 echo "== UniWRT OS compiler tests (ucode) =="
 if command -v ucode >/dev/null 2>&1; then

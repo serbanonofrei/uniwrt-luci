@@ -349,9 +349,15 @@ The UI shows management-impact warnings and a pending confirmation state.
   script could not run because Git Bash cannot locate Node or `python3`; rerun
   those checks in CI. The latest CI run passed the 23.05 and 24.10 SDK jobs, but
   the 25.12 build exposed that OpenWrt APK packages need the SDK's `apk extract`
-  command for payload validation; the package itself compiled, but no 25.12
-  artifact was uploaded. The payload checker now uses that host tool, and the
-  25.12 SDK job must be rerun before installing on a SNAPSHOT router.
+  command for payload validation. The first fix used `apk extract` but it
+  rejected the unsigned CI artifact; payload validation now passes
+  `--allow-untrusted` to extraction only, and a focused mock-APK test checks
+  this argument and required payload files. This does not bypass signature
+  checks during package installation. The mock extraction test and shell
+  syntax checks pass locally; CI for the updated verifier is pending. The
+  router reports OpenWrt SNAPSHOT / LuCI master, so the release 25.12 artifact
+  is not assumed compatible. Identify the router's exact OpenWrt revision and
+  build/test against its matching SDK and feeds before installing.
 - Read-only WAN/DNS checks found the physical `wan` interface down and the
   wireless `wwan` uplink active on `phy0-sta0` (`10.117.123.92`). The router
   resolved `openwrt.org`, pinged `1.1.1.1`, and fetched the HTTP page. A wired
@@ -366,14 +372,17 @@ The UI shows management-impact warnings and a pending confirmation state.
 
 Next validation steps:
 
-1. Verify the rerun of all three SDK builds and the packaged DHCPv4 helper in
-   GitHub Actions. Local and PR static QA have passed; router `ucode` fixtures
-   have passed previously.
-2. Validate tagged trunking or additional `switch0` port mappings only when a
+1. Verify the new CI run: static QA, all SDK builds, and the APK payload
+   extraction check. The previous run passed 23.05/24.10 and failed 25.12 at
+   signature verification during payload inspection.
+2. Determine the router's exact OpenWrt SNAPSHOT revision/feed state and
+   produce a compatible SDK build before installation. Do not install the
+   stable 25.12 artifact onto SNAPSHOT by assumption.
+3. Validate tagged trunking or additional `switch0` port mappings only when a
    VLAN-aware test client/switch is available.
-3. Test Guest-client Internet and cross-zone policy behavior when a Guest
+4. Test Guest-client Internet and cross-zone policy behavior when a Guest
    client path is available; test physical WAN separately when link is up.
-4. Update this checkpoint after each implementation change or meaningful
+5. Update this checkpoint after each implementation change or meaningful
    validation milestone.
 
 ## Next intended milestone
