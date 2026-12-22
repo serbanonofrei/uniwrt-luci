@@ -23,6 +23,16 @@ Icon sidebar · live dashboard · network map · light, dark and auto modes · o
 
 </div>
 
+## UniWRT Intent Layer POC
+
+This fork also contains an experimental `luci-app-uniwrt-os` package that
+provides an intent-based Networks/VLAN layer on top of OpenWrt. The theme and
+the intent-layer package remain separate so each mode can be tested independently.
+
+- Draft architecture and feature comparison: [unifi_openwrt_plan.md](unifi_openwrt_plan.md)
+- Resume protocol and checkpoint index: [docs/implementation-checkpoints/README.md](docs/implementation-checkpoints/README.md)
+- Current implementation checkpoint: [001 — Unified Networks / VLAN POC](docs/implementation-checkpoints/001-unified-networks-vlan-poc.md)
+
 ### Quick install
 
 Run on your router over SSH — installs or updates to the latest release ([standalone](#standalone-install-recommended), so firmware upgrades keep working). It shows your router's details and asks which [edition](#editions-standard-and-full) to install:

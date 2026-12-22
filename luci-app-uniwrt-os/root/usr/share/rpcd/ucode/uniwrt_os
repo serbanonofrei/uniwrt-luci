@@ -1,0 +1,805 @@
+// Copyright (C) 2026 serbanonofrei
+// UniWRT OS Layer — ucode rpcd backend for Unified Networks & VLANs.
+// Licensed under the Apache License 2.0.
+
+'use strict';
+
+import { access, open, popen, readfile, writefile, mkdir, lsdir, unlink } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as compiler from 'uniwrt_os.compiler';
+
+const BACKUP_DIR = '/tmp/uniwrt_os_backup';
+const ROLLBACK_PID = '/tmp/uniwrt_os_rollback.pid';
+const TOKEN_FILE = '/tmp/uniwrt_os_token';
+const CONFIG_FILES = ['network', 'dhcp', 'firewall', 'wireless', 'uniwrt_os'];
+
+function shellquote(s) {
+	return `'${replace('' + s, "'", "'\\''")}'`;
+}
+
+function read_json_file(path) {
+	let raw = readfile(path);
+	if (!raw) return null;
+	try {
+		return json(raw);
+	} catch (e) {
+		return null;
+	}
+}
+
+function get_swconfig_links(switch_name) {
+	let links = {};
+	if (!switch_name) return links;
+	let fd = popen('swconfig dev ' + shellquote(switch_name) + ' show 2>/dev/null');
+	if (!fd) return links;
+	let cur_port = null;
+	for (let line = fd.read('line'); length(line); line = fd.read('line')) {
+		let pm = match(line, /^Port[[:space:]]+([0-9]+):/);
+		if (pm) {
+			cur_port = pm[1];
+			links[cur_port] = { up: false, speed: '', pvid: null };
+			continue;
+		}
+		if (cur_port != null) {
+			let pv = match(line, /^[[:space:]]+pvid:[[:space:]]*([0-9]+)/);
+			if (pv) links[cur_port].pvid = int(pv[1]);
+			let lk = match(line, /^[[:space:]]+link:[[:space:]]*port:[0-9]+[[:space:]]+link:([A-Za-z0-9_]+)([[:space:]]+speed:([^[:space:]]+))?/);
+			if (lk) {
+				links[cur_port].up = (lk[1] == 'up');
+				links[cur_port].speed = lk[3] ?? '';
+			}
+		}
+	}
+	fd.close();
+	return links;
+}
+
+function get_topology(ctx) {
+	let board = read_json_file('/etc/board.json') ?? {};
+	let topo = {
+		driver: 'none',
+		switch_name: null,
+		cpu_port: 6,
+		base_ifname: 'eth0',
+		ports: []
+	};
+
+	if (board.switch && length(keys(board.switch)) > 0) {
+		let sw_name = keys(board.switch)[0];
+		let sw = board.switch[sw_name];
+		topo.driver = 'swconfig';
+		topo.switch_name = sw_name;
+
+		let links = get_swconfig_links(sw_name);
+		let raw_ports = sw.ports ?? [];
+		for (let p in raw_ports) {
+			if (p.device) {
+				topo.cpu_port = int(p.num);
+				topo.base_ifname = p.device;
+			} else {
+				let k = '' + int(p.num);
+				let role = p.role ?? 'lan';
+				let lk = links[k] ?? { up: false, speed: '', pvid: null };
+				push(topo.ports, {
+					num: int(p.num),
+					role: role,
+					label: (role == 'wan' ? 'WAN' : 'LAN') + ' (Port ' + p.num + ')',
+					up: lk.up,
+					speed: lk.speed,
+					pvid: lk.pvid
+				});
+			}
+		}
+		topo.ports = sort(topo.ports, (a, b) => {
+			if (a.role != b.role) return (a.role == 'lan') ? -1 : 1;
+			return a.num - b.num;
+		});
+	}
+
+	return topo;
+}
+
+function read_dhcp_leases() {
+	let counts = {};
+	let raw = readfile('/tmp/dhcp.leases');
+	if (!raw) return counts;
+	let lines = split(raw, /\n/);
+	let ips = [];
+	for (let ln in lines) {
+		let parts = split(trim(ln), /[[:space:]]+/);
+		if (length(parts) >= 3 && match(parts[2], /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/))
+			push(ips, parts[2]);
+	}
+	return ips;
+}
+
+function collect_state() {
+	let ctx = cursor();
+	let ubus = connect();
+
+	let topo = get_topology(ctx);
+	let net_all = ctx.get_all('network') ?? {};
+	let dhcp_all = ctx.get_all('dhcp') ?? {};
+	let fw_all = ctx.get_all('firewall') ?? {};
+	let wifi_all = ctx.get_all('wireless') ?? {};
+	let os_all = ctx.get_all('uniwrt_os') ?? {};
+
+	let if_dump = ubus.call('network.interface', 'dump') ?? {};
+	let live_ifaces = {};
+	for (let item in (if_dump.interface ?? []))
+		live_ifaces[item.interface] = item;
+
+	let lease_ips = read_dhcp_leases();
+
+	// Map switch_vlan by vlan_id
+	let vlans = {};
+	for (let sec_name, s in net_all) {
+		if (s['.type'] != 'switch_vlan') continue;
+		let vid = int(s.vid ?? s.vlan ?? 0);
+		if (vid > 0) {
+			vlans['' + vid] = {
+				section: sec_name,
+				vlan: int(s.vlan ?? vid),
+				vid: s.vid ? int(s.vid) : null,
+				ports_raw: s.ports ?? '',
+				port_modes: compiler.parse_switch_ports_str(s.ports ?? '', topo.cpu_port)
+			};
+		}
+	}
+
+	// Map bridge devices by name
+	let devices = {};
+	for (let sec_name, s in net_all) {
+		if (s['.type'] != 'device' || !s.name) continue;
+		devices[s.name] = {
+			section: sec_name,
+			type: s.type ?? '',
+			ports: type(s.ports) == 'array' ? s.ports : (s.ports ? [s.ports] : [])
+		};
+	}
+
+	// Map dhcp by interface
+	let dhcps = {};
+	for (let sec_name, s in dhcp_all) {
+		if (s['.type'] != 'dhcp' || !s.interface) continue;
+		dhcps[s.interface] = {
+			section: sec_name,
+			start: s.start ?? '100',
+			limit: s.limit ?? '150',
+			leasetime: s.leasetime ?? '12h',
+			ignore: (s.ignore == '1')
+		};
+	}
+
+	// Map firewall zones by network membership & forwardings
+	let zones_by_name = {};
+	let zone_for_net = {};
+	for (let sec_name, s in fw_all) {
+		if (s['.type'] != 'zone' || !s.name) continue;
+		let nets = type(s.network) == 'array' ? s.network : (s.network ? [s.network] : []);
+		zones_by_name[s.name] = {
+			section: sec_name,
+			name: s.name,
+			input: s.input ?? 'REJECT',
+			output: s.output ?? 'ACCEPT',
+			forward: s.forward ?? 'REJECT',
+			masq: s.masq == '1',
+			networks: nets
+		};
+		for (let n in nets)
+			zone_for_net[n] = s.name;
+	}
+
+	let forwardings = [];
+	for (let sec_name, s in fw_all) {
+		if (s['.type'] != 'forwarding') continue;
+		push(forwardings, { section: sec_name, src: s.src ?? '', dest: s.dest ?? '' });
+	}
+
+	// Collect radios & AP SSIDs
+	let radios = [];
+	let ssids = [];
+	for (let sec_name, s in wifi_all) {
+		if (s['.type'] == 'wifi-device') {
+			push(radios, {
+				name: sec_name,
+				band: s.band ?? '2g',
+				channel: s.channel ?? 'auto',
+				disabled: s.disabled == '1'
+			});
+		} else if (s['.type'] == 'wifi-iface') {
+			push(ssids, {
+				section: sec_name,
+				device: s.device ?? 'radio0',
+				network: s.network ?? '',
+				mode: s.mode ?? 'ap',
+				ssid: s.ssid ?? '',
+				encryption: s.encryption ?? 'none',
+				isolate: s.isolate == '1',
+				hidden: s.hidden == '1',
+				disabled: s.disabled == '1'
+			});
+		}
+	}
+
+	// Collect uniwrt_os managed metadata
+	let meta_by_net = {};
+	for (let sec_name, s in os_all) {
+		if (s['.type'] != 'network') continue;
+		meta_by_net[sec_name] = s;
+	}
+
+	// Assemble unified networks list
+	let networks = [];
+	for (let sec_name, s in net_all) {
+		if (s['.type'] != 'interface') continue;
+		if (sec_name == 'loopback' || sec_name == 'wan6') continue;
+
+		let meta = meta_by_net[sec_name];
+		let dev_name = s.device ?? '';
+		let dev_info = devices[dev_name];
+		let underlying_ports = dev_info ? dev_info.ports : (dev_name ? [dev_name] : []);
+
+		let vid = null;
+		if (meta && meta.vlan_id) {
+			vid = int(meta.vlan_id);
+		} else {
+			for (let up in underlying_ports) {
+				let vm = match(up, /\.([0-9]+)$/);
+				if (vm) { vid = int(vm[1]); break; }
+			}
+		}
+
+		let vlan_info = vid ? vlans['' + vid] : null;
+		let port_modes = vlan_info ? vlan_info.port_modes : {};
+
+		let ip_list = type(s.ipaddr) == 'array' ? s.ipaddr : (s.ipaddr ? [s.ipaddr] : []);
+		let subnet = length(ip_list) ? ip_list[0] : '';
+		let live = live_ifaces[sec_name];
+		if (!subnet && live && length(live['ipv4-address'] ?? [])) {
+			let a0 = live['ipv4-address'][0];
+			subnet = a0.address + '/' + a0.mask;
+		}
+
+		let parsed_sub = compiler.parse_cidr(subnet);
+		let client_count = 0;
+		if (parsed_sub) {
+			for (let lip in lease_ips) {
+				let lp = compiler.parse_cidr(lip + '/' + parsed_sub.prefix);
+				if (lp && lp.net_int == parsed_sub.net_int)
+					client_count++;
+			}
+		}
+
+		let zname = zone_for_net[sec_name] ?? '';
+		let zinfo = zones_by_name[zname];
+		let role = (sec_name == 'wan' || sec_name == 'wwan' || zname == 'wan') ? 'wan' : (sec_name == 'lan' ? 'lan' : 'vlan');
+		let dhcp_info = dhcps[sec_name];
+		let attached_ssids = filter(ssids, w => w.mode == 'ap' && w.network == sec_name);
+		let router_access = 'none';
+		if (zinfo && zinfo.input == 'ACCEPT')
+			router_access = 'all';
+		else if (zinfo) {
+			let has_dhcp = false;
+			let has_dns = false;
+			let has_management = false;
+			for (let fw_name, fw_rule in fw_all) {
+				if (fw_rule['.type'] != 'rule' || fw_rule.src != zname) continue;
+				if (fw_rule.name == 'Allow-' + zname + '-DHCP') has_dhcp = true;
+				if (fw_rule.name == 'Allow-' + zname + '-DNS') has_dns = true;
+				if (fw_rule.name == 'Allow-' + zname + '-Management') has_management = true;
+			}
+			if (has_management)
+				router_access = 'management';
+			else if (has_dhcp || has_dns)
+				router_access = 'dhcp_dns';
+		}
+
+		push(networks, {
+			id: sec_name,
+			name: meta?.name ?? (sec_name == 'lan' ? 'Default LAN' : (sec_name == 'wan' ? 'WAN' : (sec_name == 'wwan' ? 'Wireless WAN' : sec_name))),
+			role: role,
+			managed: (meta != null),
+			core: (sec_name == 'lan' || sec_name == 'wan' || sec_name == 'wwan'),
+			preset: 'custom',
+			proto: s.proto ?? 'none',
+			vlan_id: vid,
+			device: dev_name,
+			subnet: subnet,
+			dhcp_enabled: (dhcp_info != null && !dhcp_info.ignore),
+			dhcp: dhcp_info ?? { start: '100', limit: '150', leasetime: '12h', ignore: true },
+			port_modes: port_modes,
+			zone: zname,
+			policy: {
+				internet: length(filter(forwardings, f => f.src == zname && f.dest == 'wan')) > 0,
+				router_access: router_access,
+				allow_to: [],
+				allow_from: []
+			},
+			ssids: attached_ssids,
+			live: {
+				up: live ? (live.up == true) : false,
+				uptime: live ? (live.uptime ?? 0) : 0,
+				l3_device: live ? (live.l3_device ?? dev_name) : dev_name,
+				clients: client_count
+			}
+		});
+	}
+
+	// Sort: lan first, then user VLANs by vlan_id, then wan/wwan
+	networks = sort(networks, (a, b) => {
+		let rank = (n) => (n.role == 'lan') ? 0 : (n.role == 'vlan' ? 1 : 2);
+		let ra = rank(a), rb = rank(b);
+		if (ra != rb) return ra - rb;
+		return (a.vlan_id ?? 9999) - (b.vlan_id ?? 9999);
+	});
+
+	let networks_by_zone = {};
+	for (let n in networks) {
+		if (!n.zone) continue;
+		if (!networks_by_zone[n.zone]) networks_by_zone[n.zone] = [];
+		push(networks_by_zone[n.zone], n.id);
+	}
+
+	let wan_zone = zone_for_net.wan ?? zone_for_net.wwan ?? 'wan';
+	for (let n in networks) {
+		let allow_to = [];
+		let allow_from = [];
+		let allow_internet = false;
+
+		for (let f in forwardings) {
+			if (f.src == n.zone) {
+				if (f.dest == wan_zone) {
+					allow_internet = true;
+				} else {
+					for (let peer_id in (networks_by_zone[f.dest] ?? []))
+						if (peer_id != n.id && !(peer_id in allow_to)) push(allow_to, peer_id);
+				}
+			}
+			if (f.dest == n.zone) {
+				for (let peer_id in (networks_by_zone[f.src] ?? []))
+					if (peer_id != n.id && !(peer_id in allow_from)) push(allow_from, peer_id);
+			}
+		}
+
+		n.policy = {
+			internet: allow_internet,
+			router_access: n.policy.router_access,
+			allow_to: allow_to,
+			allow_from: allow_from
+		};
+
+		if (n.role == 'wan') {
+			n.preset = 'wan';
+		} else if (n.role == 'lan') {
+			n.preset = 'trusted';
+		} else if (allow_internet && n.policy.router_access == 'all' &&
+			length(allow_to) == 1 && ('lan' in allow_to) &&
+			length(allow_from) == 1 && ('lan' in allow_from)) {
+			n.preset = 'trusted';
+		} else if (allow_internet && n.policy.router_access == 'dhcp_dns' &&
+			!length(allow_to) && length(allow_from) == 1 && ('lan' in allow_from)) {
+			n.preset = 'iot';
+		} else if (allow_internet && n.policy.router_access == 'dhcp_dns' &&
+			!length(allow_to) && !length(allow_from)) {
+			n.preset = 'guest';
+		} else if (!allow_internet && n.policy.router_access == 'dhcp_dns' &&
+			!length(allow_to) && !length(allow_from)) {
+			n.preset = 'isolated';
+		} else {
+			n.preset = 'custom';
+		}
+	}
+
+	let pending_rollback = access(ROLLBACK_PID) ? true : false;
+
+	return {
+		topology: topo,
+		radios: radios,
+		ssids: ssids,
+		networks: networks,
+		pending_confirm: pending_rollback
+	};
+}
+
+function backup_configs() {
+	if (!access(BACKUP_DIR))
+		mkdir(BACKUP_DIR);
+	for (let f in CONFIG_FILES) {
+		let data = readfile('/etc/config/' + f);
+		if (data != null)
+			writefile(BACKUP_DIR + '/' + f, data);
+	}
+}
+
+function cancel_rollback_timer() {
+	if (access(ROLLBACK_PID)) {
+		let pid = trim(readfile(ROLLBACK_PID) ?? '');
+		if (match(pid, /^[0-9]+$/))
+			system('kill ' + pid + ' 2>/dev/null');
+		unlink(ROLLBACK_PID);
+	}
+	unlink(TOKEN_FILE);
+}
+
+function schedule_rollback_timer(token, timeout_sec) {
+	cancel_rollback_timer();
+	writefile(TOKEN_FILE, token);
+	if (!access(TOKEN_FILE))
+		system(sprintf('printf %%s %s > %s', shellquote(token), shellquote(TOKEN_FILE)));
+	let cmd = sprintf(
+		'(sleep %d; if [ -f %s ] && [ "$(cat %s 2>/dev/null)" = %s ]; then cp %s/* /etc/config/ 2>/dev/null; rm -f %s %s; /etc/init.d/network reload; /etc/init.d/dnsmasq reload; /etc/init.d/firewall reload; wifi reload 2>/dev/null; fi) >/dev/null 2>&1 & echo $! > %s',
+		timeout_sec, TOKEN_FILE, TOKEN_FILE, shellquote(token), BACKUP_DIR, TOKEN_FILE, ROLLBACK_PID, ROLLBACK_PID
+	);
+	system(cmd);
+	return (access(TOKEN_FILE) && trim(readfile(TOKEN_FILE) ?? '') == token);
+}
+
+function reload_services(reload_wifi) {
+	system('(/etc/init.d/network reload; /etc/init.d/dnsmasq reload; /etc/init.d/firewall reload' + (reload_wifi ? '; wifi reload' : '') + ') >/dev/null 2>&1 &');
+}
+
+function apply_plan(plan, state) {
+	let ctx = cursor();
+	let cpu_port = state.topology.cpu_port;
+
+	// 1. Update switch_vlan sections (swconfig)
+	if (state.topology.driver == 'swconfig') {
+		let net_all = ctx.get_all('network') ?? {};
+		let target_sec = null;
+
+		// Remove untagged claims from other VLANs if this VLAN claims a port untagged
+		for (let sec_name, s in net_all) {
+			if (s['.type'] != 'switch_vlan') continue;
+			let svid = int(s.vid ?? s.vlan ?? 0);
+			if (svid == plan.vlan_id) {
+				target_sec = sec_name;
+				continue;
+			}
+			let other_pm = compiler.parse_switch_ports_str(s.ports ?? '', cpu_port);
+			let changed = false;
+			for (let pnum, pmode in plan.port_modes) {
+				if (pmode == 'untagged' && other_pm[pnum] == 'untagged') {
+					delete other_pm[pnum];
+					changed = true;
+				}
+			}
+			if (changed)
+				ctx.set('network', sec_name, 'ports', compiler.build_switch_ports_str(other_pm, cpu_port));
+		}
+
+		if (!target_sec) {
+			target_sec = ctx.add('network', 'switch_vlan');
+			ctx.set('network', target_sec, 'device', state.topology.switch_name);
+			ctx.set('network', target_sec, 'vlan', '' + plan.vlan_id);
+		}
+		ctx.set('network', target_sec, 'ports', plan.ports_str);
+	}
+
+	// 2. Ensure bridge device & interface
+	if (plan.id != 'lan') {
+		let dev_sec = 'dev_' + plan.id;
+		ctx.set('network', dev_sec, 'device');
+		ctx.set('network', dev_sec, 'name', plan.br_name);
+		ctx.set('network', dev_sec, 'type', 'bridge');
+		ctx.set('network', dev_sec, 'bridge_empty', '1');
+		ctx.set('network', dev_sec, 'ports', [ plan.vlan_if ]);
+	}
+
+	ctx.set('network', plan.id, 'interface');
+	ctx.set('network', plan.id, 'device', plan.br_name);
+	ctx.set('network', plan.id, 'proto', 'static');
+	ctx.set('network', plan.id, 'ipaddr', [ plan.parsed_sub.cidr ]);
+	ctx.commit('network');
+
+	// 3. DHCP
+	ctx.set('dhcp', plan.id, 'dhcp');
+	for (let option, value in compiler.dhcp_config_options(plan)) {
+		if (value == null)
+			ctx.delete('dhcp', plan.id, option);
+		else
+			ctx.set('dhcp', plan.id, option, value);
+	}
+	ctx.commit('dhcp');
+
+	// 4. Firewall policy for this zone's router services and network paths
+	let fw_all = ctx.get_all('firewall') ?? {};
+	let zname = plan.zone_name;
+	let zsec = null;
+	let managed_zones = {};
+	let wan_zone = 'wan';
+	for (let n in state.networks) {
+		if (!n.zone) continue;
+		managed_zones[n.zone] = true;
+		if (n.role == 'wan') wan_zone = n.zone;
+	}
+	managed_zones[zname] = true;
+
+	for (let sec_name, s in fw_all) {
+		if (s['.type'] == 'zone') {
+			let nets = type(s.network) == 'array' ? s.network : (s.network ? [ s.network ] : []);
+			if (s.name == zname || (plan.id in nets))
+				zsec = sec_name;
+		}
+	}
+	if (!zsec) {
+		zsec = 'zone_' + plan.id;
+		ctx.set('firewall', zsec, 'zone');
+		ctx.set('firewall', zsec, 'name', zname);
+		ctx.set('firewall', zsec, 'network', [ plan.id ]);
+		ctx.set('firewall', zsec, 'output', 'ACCEPT');
+		ctx.set('firewall', zsec, 'forward', 'REJECT');
+	}
+
+	for (let sec_name, s in fw_all) {
+		if (s['.type'] == 'forwarding' &&
+			((s.src == zname && (s.dest in managed_zones)) ||
+			 (s.dest == zname && (s.src in managed_zones))))
+			ctx.delete('firewall', sec_name);
+		else if (s['.type'] == 'rule' && s.src == zname &&
+			(s.name == 'Allow-' + zname + '-DHCP' ||
+			 s.name == 'Allow-' + zname + '-DNS' ||
+			 s.name == 'Allow-' + zname + '-Management'))
+			ctx.delete('firewall', sec_name);
+	}
+
+	ctx.set('firewall', zsec, 'input', plan.policy.router_access == 'all' ? 'ACCEPT' : 'REJECT');
+	if (plan.id != 'lan') {
+		ctx.set('firewall', zsec, 'name', zname);
+		ctx.set('firewall', zsec, 'network', [ plan.id ]);
+		ctx.set('firewall', zsec, 'output', 'ACCEPT');
+		ctx.set('firewall', zsec, 'forward', plan.preset == 'trusted' ? 'ACCEPT' : 'REJECT');
+	}
+
+	let new_forwardings = {};
+	let add_forwarding = function(src, dest) {
+		let key = src + '>' + dest;
+		if (src == dest || key in new_forwardings) return;
+		new_forwardings[key] = true;
+		let fsec = ctx.add('firewall', 'forwarding');
+		ctx.set('firewall', fsec, 'src', src);
+		ctx.set('firewall', fsec, 'dest', dest);
+	};
+
+	if (plan.policy.internet)
+		add_forwarding(zname, wan_zone);
+	for (let peer_id in plan.policy.allow_to) {
+		for (let n in state.networks)
+			if (n.id == peer_id && n.zone) add_forwarding(zname, n.zone);
+	}
+	for (let peer_id in plan.policy.allow_from) {
+		for (let n in state.networks)
+			if (n.id == peer_id && n.zone) add_forwarding(n.zone, zname);
+	}
+
+	if (plan.policy.router_access in ['management', 'dhcp_dns']) {
+		if (plan.dhcp_enabled) {
+			let r_dhcp = ctx.add('firewall', 'rule');
+			ctx.set('firewall', r_dhcp, 'name', 'Allow-' + zname + '-DHCP');
+			ctx.set('firewall', r_dhcp, 'src', zname);
+			ctx.set('firewall', r_dhcp, 'proto', 'udp');
+			ctx.set('firewall', r_dhcp, 'dest_port', '67-68');
+			ctx.set('firewall', r_dhcp, 'target', 'ACCEPT');
+		}
+
+		let r_dns = ctx.add('firewall', 'rule');
+		ctx.set('firewall', r_dns, 'name', 'Allow-' + zname + '-DNS');
+		ctx.set('firewall', r_dns, 'src', zname);
+		ctx.set('firewall', r_dns, 'proto', 'tcp udp');
+		ctx.set('firewall', r_dns, 'dest_port', '53');
+		ctx.set('firewall', r_dns, 'target', 'ACCEPT');
+	}
+	if (plan.policy.router_access == 'management') {
+		let r_management = ctx.add('firewall', 'rule');
+		ctx.set('firewall', r_management, 'name', 'Allow-' + zname + '-Management');
+		ctx.set('firewall', r_management, 'src', zname);
+		ctx.set('firewall', r_management, 'proto', 'tcp');
+		ctx.set('firewall', r_management, 'dest_port', '22 80 443');
+		ctx.set('firewall', r_management, 'target', 'ACCEPT');
+	}
+	ctx.commit('firewall');
+
+	// 5. Optional Wi-Fi SSID
+	let reload_wifi = false;
+	if (plan.wifi) {
+		let w = plan.wifi;
+		ctx.set('wireless', w.section, 'wifi-iface');
+		for (let option, value in compiler.wifi_config_options(plan)) {
+			if (value == null)
+				ctx.delete('wireless', w.section, option);
+			else
+				ctx.set('wireless', w.section, option, value);
+		}
+		ctx.commit('wireless');
+		reload_wifi = true;
+	}
+
+	// 6. Metadata in uniwrt_os
+	ctx.set('uniwrt_os', plan.id, 'network');
+	ctx.set('uniwrt_os', plan.id, 'name', plan.name);
+	ctx.set('uniwrt_os', plan.id, 'preset', plan.preset);
+	ctx.set('uniwrt_os', plan.id, 'vlan_id', '' + plan.vlan_id);
+	ctx.set('uniwrt_os', plan.id, 'router_access', plan.policy.router_access);
+	ctx.set('uniwrt_os', plan.id, 'allow_internet', plan.policy.internet ? '1' : '0');
+	if (length(plan.policy.allow_to))
+		ctx.set('uniwrt_os', plan.id, 'allow_to', plan.policy.allow_to);
+	else
+		ctx.delete('uniwrt_os', plan.id, 'allow_to');
+	if (length(plan.policy.allow_from))
+		ctx.set('uniwrt_os', plan.id, 'allow_from', plan.policy.allow_from);
+	else
+		ctx.delete('uniwrt_os', plan.id, 'allow_from');
+	ctx.commit('uniwrt_os');
+
+	return reload_wifi;
+}
+
+const methods = {
+	get_state: {
+		call: function() {
+			return collect_state();
+		}
+	},
+
+	preview_network: {
+		args: {
+			mode: 'create',
+			id: '',
+			name: '',
+			vlan_id: 20,
+			subnet: '',
+			preset: 'iot',
+			dhcp_enabled: true,
+			dhcp_start: '100',
+			dhcp_limit: '150',
+			port_modes: {},
+			wifi: {},
+			policy: {}
+		},
+		call: function(req) {
+			let state = collect_state();
+			return compiler.compile_plan(req.args, state);
+		}
+	},
+
+	save_network: {
+		args: {
+			mode: 'create',
+			id: '',
+			name: '',
+			vlan_id: 20,
+			subnet: '',
+			preset: 'iot',
+			dhcp_enabled: true,
+			dhcp_start: '100',
+			dhcp_limit: '150',
+			port_modes: {},
+			wifi: {},
+			policy: {}
+		},
+		call: function(req) {
+			let state = collect_state();
+			let plan = compiler.compile_plan(req.args, state);
+			if (!plan.valid)
+				return { ok: false, errors: plan.errors, warnings: plan.warnings };
+
+			backup_configs();
+			let reload_wifi = apply_plan(plan, state);
+			let token = '' + time() + '_' + plan.id;
+			let timer_scheduled = schedule_rollback_timer(token, 60);
+			if (!timer_scheduled) {
+				system(sprintf('cp %s/* /etc/config/ 2>/dev/null', BACKUP_DIR));
+				reload_services(true);
+				return { ok: false, errors: [ 'Could not start rollback protection.' ] };
+			}
+			reload_services(reload_wifi);
+
+			return {
+				ok: true,
+				id: plan.id,
+				token: token,
+				rollback_seconds: 60,
+				management_affected: plan.management_affected,
+				warnings: plan.warnings,
+				uci_commands: plan.uci_commands
+			};
+		}
+	},
+
+	delete_network: {
+		args: {
+			id: ''
+		},
+		call: function(req) {
+			let id = trim('' + (req.args.id ?? ''));
+			if (!length(id) || id == 'lan' || id == 'wan' || id == 'wan6' || id == 'wwan')
+				return { ok: false, errors: [ 'Cannot delete core interface "' + id + '".' ] };
+
+			let state = collect_state();
+			let target = null;
+			for (let n in state.networks) {
+				if (n.id == id) target = n;
+			}
+			if (!target)
+				return { ok: false, errors: [ 'Network "' + id + '" not found.' ] };
+
+			backup_configs();
+			let ctx = cursor();
+			let net_all = ctx.get_all('network') ?? {};
+
+			if (target.vlan_id && state.topology.driver == 'swconfig') {
+				for (let sec_name, s in net_all) {
+					if (s['.type'] == 'switch_vlan' && int(s.vid ?? s.vlan ?? 0) == target.vlan_id)
+						ctx.delete('network', sec_name);
+				}
+			}
+			for (let sec_name, s in net_all) {
+				if (s['.type'] == 'device' && s.name == ('br-' + id))
+					ctx.delete('network', sec_name);
+			}
+			ctx.delete('network', id);
+			ctx.commit('network');
+
+			ctx.delete('dhcp', id);
+			ctx.commit('dhcp');
+
+			let fw_all = ctx.get_all('firewall') ?? {};
+			for (let sec_name, s in fw_all) {
+				if (s['.type'] == 'zone' && s.name == id)
+					ctx.delete('firewall', sec_name);
+				else if ((s['.type'] == 'forwarding' || s['.type'] == 'rule') && (s.src == id || s.dest == id))
+					ctx.delete('firewall', sec_name);
+			}
+			ctx.commit('firewall');
+
+			let reload_wifi = false;
+			let wifi_all = ctx.get_all('wireless') ?? {};
+			for (let sec_name, s in wifi_all) {
+				if (s['.type'] == 'wifi-iface' && s.network == id) {
+					ctx.delete('wireless', sec_name);
+					reload_wifi = true;
+				}
+			}
+			if (reload_wifi)
+				ctx.commit('wireless');
+
+			ctx.delete('uniwrt_os', id);
+			ctx.commit('uniwrt_os');
+
+			let token = '' + time() + '_del_' + id;
+			schedule_rollback_timer(token, 60);
+			reload_services(reload_wifi);
+
+			return { ok: true, id: id, token: token, rollback_seconds: 60 };
+		}
+	},
+
+	confirm_apply: {
+		args: {
+			token: ''
+		},
+		call: function(req) {
+			let cur = access(TOKEN_FILE) ? trim(readfile(TOKEN_FILE) ?? '') : '';
+			if (length(cur) && cur == req.args.token) {
+				cancel_rollback_timer();
+				return { ok: true, confirmed: true };
+			}
+			return { ok: false, error: 'Token mismatch' };
+		}
+	},
+
+	rollback_apply: {
+		call: function() {
+			cancel_rollback_timer();
+			if (access(BACKUP_DIR)) {
+				system(sprintf('cp %s/* /etc/config/ 2>/dev/null', BACKUP_DIR));
+				reload_services(true);
+				return { ok: true, reverted: true };
+			}
+			return { ok: false, error: 'No backup found' };
+		}
+	}
+};
+
+return { uniwrt_os: methods };

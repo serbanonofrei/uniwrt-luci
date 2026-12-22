@@ -1,0 +1,19 @@
+{
+	"luci-app-uniwrt-os": {
+		"description": "Grant access to UniWRT OS Unified Networks & VLANs manager",
+		"read": {
+			"uci": [ "uniwrt_os", "network", "dhcp", "firewall", "wireless" ],
+			"ubus": {
+				"uniwrt_os": [ "get_state", "preview_network" ],
+				"network.interface": [ "dump" ],
+				"uci": [ "get", "changes" ]
+			}
+		},
+		"write": {
+			"uci": [ "uniwrt_os", "network", "dhcp", "firewall", "wireless" ],
+			"ubus": {
+				"uniwrt_os": [ "save_network", "delete_network", "confirm_apply", "rollback_apply" ]
+			}
+		}
+	}
+}
